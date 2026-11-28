@@ -3,6 +3,7 @@ import { AppProvider, useStore } from './store'
 import { api, platform } from './api'
 import { Avatar, Icon, Toasts, type IconName } from './components/ui'
 import { Brand } from './components/brand'
+import { PendingPhotosLink } from './components/PhotoInbox'
 import { ClaimScreen, JoinScreen, NoEventScreen } from './components/access'
 
 import { Dashboard } from './views/Dashboard'
@@ -75,6 +76,7 @@ function AccountMenu() {
           <a role="menuitem" className="share-item" href="/">
             <Icon name="home" size={15} /> Mis eventos
           </a>
+          <PendingPhotosLink className="share-item" />
           <button
             role="menuitem"
             type="button"

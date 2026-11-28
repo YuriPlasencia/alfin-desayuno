@@ -48,7 +48,7 @@ function totals(rows: [string, number][]) {
 // ---------- piezas ----------
 
 /** Barras horizontales de una sola serie (un solo tono): ranking de mayor a menor, cada barra filtra. */
-function RankBars({
+export function RankBars({
   title,
   hint,
   rows,

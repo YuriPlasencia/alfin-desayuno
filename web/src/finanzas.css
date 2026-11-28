@@ -286,6 +286,8 @@ button.fin-tile:hover {
 
 /* ---------- panel ---------- */
 
+/* .fin también: el resumen por tipo de Gastos usa las mismas barras fuera del panel. */
+.fin,
 .fin-panel {
   /* Colores de serie validados para daltonismo sobre fondo blanco (ΔE 30 protan). */
   --series-in: #1d3fbf;
@@ -544,5 +546,60 @@ button.fin-rank-row:focus-visible {
   .fin-rank-track {
     grid-column: 1 / -1;
     grid-row: 2;
+  }
+}
+
+/* ---------- gastos: resumen por tipo y vista por producto ---------- */
+
+.fin-view-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.fin-row-detail {
+  display: block;
+  margin-top: 2px;
+}
+
+.fin-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 14px;
+  padding: 14px 18px 10px;
+}
+
+.fin-group-head h2 {
+  margin: 0;
+}
+
+.fin-group-total {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.fin-items td:first-child {
+  width: 1%;
+  color: var(--muted);
+}
+
+.fin-month-total {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  padding: 4px 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 640px) {
+  .fin-items td:nth-child(3) {
+    display: none;
   }
 }

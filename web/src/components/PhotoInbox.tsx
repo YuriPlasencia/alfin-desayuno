@@ -5,13 +5,53 @@ import { sendInboxPhotoToEvent, sendInboxPhotoToFinanzas } from '../lib/shared'
 import type { EventSummary, InboxPhoto } from '../types'
 import { Button, Icon, Modal } from './ui'
 
+/** Dirección de la bandeja de fotos en la portada. */
+export const PHOTOS_HREF = '/#fotos'
+
+/** Cuántas fotos esperan destino y cuántas hay en total (null mientras carga o sin sesión). */
+export function usePendingPhotos() {
+  const [counts, setCounts] = useState<{ pending: number; total: number } | null>(null)
+  useEffect(() => {
+    let alive = true
+    fotos
+      .list()
+      .then(({ photos }) => {
+        if (alive) setCounts({ pending: photos.filter((p) => !p.finanzas_at && !p.event_at).length, total: photos.length })
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [])
+  return counts
+}
+
+/**
+ * Enlace de vuelta a la bandeja, para quien tomó varias fotos y quiere seguir ordenándolas.
+ * No aparece si la persona no tiene fotos.
+ */
+export function PendingPhotosLink({ className = 'btn btn-soft btn-sm' }: { className?: string }) {
+  const counts = usePendingPhotos()
+  if (!counts || !counts.total) return null
+  return (
+    <a className={`${className} photos-link`} href={PHOTOS_HREF}>
+      <Icon name="camera" size={16} />
+      {counts.pending ? 'Fotos por ordenar' : 'Mis fotos'}
+      {counts.pending ? <span className="photos-link-count">{counts.pending}</span> : null}
+    </a>
+  )
+}
+
 const when = (iso: string) => new Date(iso).toLocaleString('es-PE', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
 /**
- * Cámara y fotos por ordenar: la persona toma la foto de una boleta o un pago y después
+ * Cámara y fotos por ordenar (en Finanzas, `hero`: la cámara en grande con Dashboard y Mis fotos debajo): la persona toma la foto de una boleta o un pago y después
  * decide si va a sus finanzas, a un evento o a los dos.
  */
-export function PhotoInbox({ events }: { events: EventSummary[] }) {
+export function PhotoInbox({ events, hero = false, dashboardHref }: { events: EventSummary[]; hero?: boolean; dashboardHref?: string }) {
+  // Las fotos no se muestran de entrada: se abren con «Mis fotos» o al llegar con /#fotos.
+  const [shown, setShown] = useState(() => window.location.hash === '#fotos')
+  const [saved, setSaved] = useState<InboxPhoto | null>(null)
   const [photos, setPhotos] = useState<InboxPhoto[] | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -24,6 +64,10 @@ export function PhotoInbox({ events }: { events: EventSummary[] }) {
       .then((result) => setPhotos(result.photos))
       .catch(() => setPhotos([]))
   }, [])
+  const box = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (photos && window.location.hash === '#fotos') box.current?.scrollIntoView({ block: 'start' })
+  }, [photos])
 
   const add = async (file: File | undefined) => {
     if (!file) return
@@ -34,6 +78,7 @@ export function PhotoInbox({ events }: { events: EventSummary[] }) {
       const image = await compressImageFile(file, 1800, 0.85)
       const { photo } = await fotos.add(image)
       setPhotos((current) => [photo, ...(current || [])])
+      setSaved(photo)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo guardar la foto')
     } finally {
@@ -45,49 +90,116 @@ export function PhotoInbox({ events }: { events: EventSummary[] }) {
   const pending = (photos || []).filter((photo) => !photo.finanzas_at && !photo.event_at).length
   const eventName = (slug: string) => events.find((event) => event.slug === slug)?.name || 'un evento'
 
+  const total = photos?.length || 0
+  const toggleGallery = () => {
+    setShown((current) => !current)
+    setSaved(null)
+  }
+  const hint = !total ? 'Aquí quedan las que tomes' : pending ? `${pending} por ordenar` : total === 1 ? '1 foto guardada' : `${total} fotos guardadas`
+
   return (
-    <section className="photo-inbox" aria-label="Fotos por ordenar">
-      <div className="photo-inbox-head">
-        <div>
-          <h2>Guarda tus boletas con una foto</h2>
-          <p className="muted small">
-            La del supermercado, el pago de la clínica, una constancia. Tómala ahora y después decides si va a tus finanzas, a un evento o a los dos.
-          </p>
+    <section ref={box} id="fotos" className={`photo-inbox ${hero ? 'is-hero' : ''}`} aria-label="Fotos de boletas">
+      {/* capture abre la cámara en el celular; en la computadora, el selector de archivos. */}
+      <input ref={input} type="file" accept="image/*" capture="environment" hidden onChange={(e) => void add(e.target.files?.[0])} />
+      {hero ? (
+        <>
+          <button className="shot" disabled={busy} onClick={() => input.current?.click()}>
+            <span className="shot-lens" aria-hidden="true">
+              {busy ? <span className="spinner" /> : <Icon name="camera" size={34} />}
+            </span>
+            <span className="shot-text">
+              <strong>{busy ? 'Guardando la foto…' : 'Tomar foto'}</strong>
+              <span>Una boleta, un pago, una constancia. Juntay lee los montos por ti.</span>
+            </span>
+          </button>
+          <div className="shot-nav">
+            {dashboardHref ? (
+              <a className="shot-tile" href={dashboardHref}>
+                <span className="shot-tile-icon">
+                  <Icon name="chart" size={22} />
+                </span>
+                <span className="shot-tile-text">
+                  <strong>Dashboard</strong>
+                  <span className="muted small">Tu mes en números</span>
+                </span>
+                <Icon name="arrowRight" size={17} />
+              </a>
+            ) : null}
+            <button className={`shot-tile ${shown ? 'is-open' : ''}`} onClick={toggleGallery} aria-expanded={shown} aria-controls="fotos-galeria">
+              <span className="shot-tile-icon">
+                <Icon name="image" size={22} />
+              </span>
+              <span className="shot-tile-text">
+                <strong>Mis fotos</strong>
+                <span className="muted small">{hint}</span>
+              </span>
+              {pending ? <span className="photos-link-count">{pending}</span> : null}
+              <Icon name="chevronDown" size={17} className="shot-tile-caret" />
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="photo-inbox-head">
+          <div>
+            <h2>Guarda tus boletas con una foto</h2>
+            <p className="muted small">Tómala ahora y después decides si va a tus finanzas, a un evento o a los dos.</p>
+          </div>
+          <div className="btn-group">
+            {total ? (
+              <Button variant="soft" icon="image" onClick={toggleGallery} aria-expanded={shown} aria-controls="fotos-galeria">
+                Mis fotos
+                {pending ? <span className="photos-link-count">{pending}</span> : null}
+              </Button>
+            ) : null}
+            <Button icon="camera" disabled={busy} onClick={() => input.current?.click()}>
+              {busy ? 'Guardando…' : 'Tomar foto'}
+            </Button>
+          </div>
         </div>
-        {/* capture abre la cámara en el celular; en la computadora, el selector de archivos. */}
-        <input ref={input} type="file" accept="image/*" capture="environment" hidden onChange={(e) => void add(e.target.files?.[0])} />
-        <Button icon="camera" disabled={busy} onClick={() => input.current?.click()}>
-          {busy ? 'Guardando…' : 'Tomar foto'}
-        </Button>
-      </div>
+      )}
       {error ? (
         <p className="gate-error" role="alert">
           {error}
         </p>
       ) : null}
-      {photos && photos.length ? (
-        <>
-          <p className="photo-inbox-count small">
-            {pending
-              ? `${pending} ${pending === 1 ? 'foto por ordenar' : 'fotos por ordenar'}. Toca una para llevarla a su lugar.`
-              : 'Todas tus fotos ya tienen destino. Quita las que no necesites.'}
-          </p>
-          <ul className="photo-grid">
-            {photos.map((photo) => (
-              <li key={photo.id}>
-                <button className="photo-card" onClick={() => setOpen(photo)} aria-label={`Foto del ${when(photo.created_at)}`}>
-                  <img src={fotos.image(photo.id)} alt="" loading="lazy" />
-                  <span className="photo-card-foot">
-                    <span className="small">{when(photo.created_at)}</span>
-                    {photo.finanzas_at ? <span className="badge tone-info">En finanzas</span> : null}
-                    {photo.event_at ? <span className="badge tone-neutral">En evento</span> : null}
-                    {!photo.finanzas_at && !photo.event_at ? <span className="badge tone-warning">Por ordenar</span> : null}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </>
+      {saved && !shown ? (
+        <p className="shot-saved" role="status">
+          <Icon name="check" size={17} />
+          <span>Foto guardada.</span>
+          <button className="link-btn" onClick={() => setOpen(saved)}>
+            Decidir a dónde va
+          </button>
+        </p>
+      ) : null}
+      {shown ? (
+        <div id="fotos-galeria" className="photo-gallery">
+          {total ? (
+            <>
+              <p className="photo-inbox-count small">
+                {pending
+                  ? `${pending} ${pending === 1 ? 'foto por ordenar' : 'fotos por ordenar'}. Toca una para llevarla a su lugar.`
+                  : 'Todas tus fotos ya tienen destino. Quita las que no necesites.'}
+              </p>
+              <ul className="photo-grid">
+                {(photos || []).map((photo) => (
+                  <li key={photo.id}>
+                    <button className="photo-card" onClick={() => setOpen(photo)} aria-label={`Foto del ${when(photo.created_at)}`}>
+                      <img src={fotos.image(photo.id)} alt="" loading="lazy" />
+                      <span className="photo-card-foot">
+                        <span className="small">{when(photo.created_at)}</span>
+                        {photo.finanzas_at ? <span className="badge tone-info">En finanzas</span> : null}
+                        {photo.event_at ? <span className="badge tone-neutral">En evento</span> : null}
+                        {!photo.finanzas_at && !photo.event_at ? <span className="badge tone-warning">Por ordenar</span> : null}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <p className="muted small photo-inbox-count">{photos ? 'Todavía no tienes fotos. Toma la primera.' : 'Cargando tus fotos…'}</p>
+          )}
+        </div>
       ) : null}
       {open ? (
         <PhotoActions

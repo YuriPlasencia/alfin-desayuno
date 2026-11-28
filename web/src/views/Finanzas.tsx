@@ -6,8 +6,9 @@ import { soles } from '../lib/format'
 import { compressImageFile } from '../lib/image'
 import { fileToDataUrl, readPdf } from '../lib/pdf'
 import { takeInboxPhotoForFinanzas } from '../lib/shared'
+import { PendingPhotosLink } from '../components/PhotoInbox'
 import type { FinDraft, FinEntry, FinKind, FinLine, FinState } from '../types'
-import { FinanzasPanel } from './FinanzasPanel'
+import { FinanzasPanel, RankBars } from './FinanzasPanel'
 import '../finanzas.css'
 
 type Tab = 'resumen' | 'ingresos' | 'gastos' | 'inversiones'
@@ -129,6 +130,7 @@ export function Finanzas() {
           <Brand subtitle="Mis finanzas" />
         </a>
         <div className="portal-user">
+          <PendingPhotosLink className="btn btn-ghost btn-sm" />
           <a className="btn btn-ghost btn-sm" href="/" onClick={() => localStorage.setItem('juntay.categoria', 'trabajo')}>
             <Icon name="users" size={16} /> Mis eventos
           </a>
@@ -240,6 +242,7 @@ function Movements({
           Agregar a mano
         </Button>
         <span className="small muted">Foto, JPG, PNG, WEBP o PDF</span>
+        <PendingPhotosLink />
         <input
           ref={input}
           type="file"
@@ -258,44 +261,178 @@ function Movements({
           title={isIncome ? 'Sin ingresos este mes' : 'Sin gastos este mes'}
           hint={isIncome ? 'Sube tu boleta de pago: se llenan el neto y cada concepto.' : 'Sube la boleta del súper: cada producto queda con su rubro.'}
         />
+      ) : isIncome ? (
+        <EntryTable entries={entries} isIncome onOpen={onOpen} />
       ) : (
-        <div className="card table-card">
-          <table className="data-table fin-table">
-            <thead>
-              <tr>
-                <th>Fecha</th>
-                <th>{isIncome ? 'Concepto' : 'Comercio / concepto'}</th>
-                <th>Categoría</th>
-                <th className="num">Monto</th>
-              </tr>
-            </thead>
-            <tbody>
-              {entries.map((entry) => (
-                <tr key={entry.id} onClick={() => onOpen(entry)} className="is-clickable">
-                  <td className="nowrap">{entry.date.slice(8, 10)}/{entry.date.slice(5, 7)}</td>
-                  <td>
-                    <strong>{entry.concept || entry.merchant}</strong>
-                    {entry.merchant && entry.concept && !entry.concept.toLowerCase().includes(entry.merchant.toLowerCase()) ? (
-                      <span className="small muted"> · {entry.merchant}</span>
-                    ) : null}
-                    {entry.lines.length ? <span className="small muted"> · {entry.lines.length} líneas</span> : null}
-                    {entry.has_doc ? <Icon name="clipboard" size={13} /> : null}
-                  </td>
-                  <td>{entry.category}</td>
-                  <td className="num">{soles(entry.amount)}</td>
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr>
-                <td colSpan={3}>Total del mes</td>
-                <td className="num">{soles(sum(entries.map((e) => e.amount)))}</td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
+        <ExpenseViews entries={entries} onOpen={onOpen} />
       )}
     </div>
+  )
+}
+
+/** Lista de boletas del mes, una por fila. */
+function EntryTable({ entries, isIncome, onOpen }: { entries: FinEntry[]; isIncome?: boolean; onOpen: (entry: FinEntry) => void }) {
+  return (
+    <div className="card table-card">
+      <table className="data-table fin-table">
+        <thead>
+          <tr>
+            <th>Fecha</th>
+            <th>{isIncome ? 'Concepto' : 'Comercio y compra'}</th>
+            <th>Categoría</th>
+            <th className="num">Monto</th>
+          </tr>
+        </thead>
+        <tbody>
+          {entries.map((entry) => {
+            // En un gasto manda el comercio; lo que se compró va debajo, más chico.
+            const title = isIncome ? entry.concept || entry.merchant : entry.brand || entry.merchant || entry.concept
+            const detail = isIncome
+              ? entry.merchant && entry.concept && !entry.concept.toLowerCase().includes(entry.merchant.toLowerCase())
+                ? entry.merchant
+                : ''
+              : entry.concept && entry.concept !== title
+                ? entry.concept
+                : ''
+            return (
+              <tr key={entry.id} onClick={() => onOpen(entry)} className="is-clickable">
+                <td className="nowrap">{entry.date.slice(8, 10)}/{entry.date.slice(5, 7)}</td>
+                <td>
+                  <strong>{title}</strong>
+                  {entry.has_doc ? <Icon name="clipboard" size={13} /> : null}
+                  {detail ? <span className="fin-row-detail small muted">{detail}</span> : null}
+                  {!isIncome && entry.lines.length ? (
+                    <span className="fin-row-detail small muted">
+                      {entry.lines.length} {entry.lines.length === 1 ? 'producto' : 'productos'} · {rubrosOf(entry).join(', ')}
+                    </span>
+                  ) : null}
+                  {isIncome && entry.lines.length ? <span className="small muted"> · {entry.lines.length} líneas</span> : null}
+                </td>
+                <td>{entry.category}</td>
+                <td className="num">{soles(entry.amount)}</td>
+              </tr>
+            )
+          })}
+        </tbody>
+        <tfoot>
+          <tr>
+            <td colSpan={3}>Total del mes</td>
+            <td className="num">{soles(sum(entries.map((e) => e.amount)))}</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  )
+}
+
+/** Los rubros de una boleta, del que más pesa al que menos. */
+function rubrosOf(entry: FinEntry): string[] {
+  const totals = new Map<string, number>()
+  for (const line of entry.lines) totals.set(line.rubro || 'Otros', (totals.get(line.rubro || 'Otros') || 0) + line.amount)
+  return [...totals].sort((a, b) => b[1] - a[1]).map(([rubro]) => rubro)
+}
+
+/** Un producto comprado, con la boleta de donde salió. */
+type Item = { key: string; entry: FinEntry; description: string; quantity: number; amount: number; tipo: string }
+
+/**
+ * Cada producto del mes con su tipo. Una boleta sin líneas cuenta entera, con su categoría como tipo.
+ * Si las líneas de una boleta no suman su total (redondeo, descuento que no se leyó), la diferencia
+ * va aparte para que el total del mes siga cuadrando.
+ */
+function itemsOf(entries: FinEntry[]): Item[] {
+  const items: Item[] = []
+  for (const entry of entries) {
+    if (!entry.lines.length) {
+      items.push({ key: `e${entry.id}`, entry, description: entry.concept || entry.merchant || 'Gasto', quantity: 1, amount: entry.amount, tipo: entry.category || 'Otros' })
+      continue
+    }
+    entry.lines.forEach((line, i) =>
+      items.push({ key: `e${entry.id}-${i}`, entry, description: line.description, quantity: line.quantity || 1, amount: line.amount, tipo: line.rubro || 'Otros' }),
+    )
+    const gap = Math.round((entry.amount - sum(entry.lines.map((l) => l.amount))) * 100) / 100
+    if (Math.abs(gap) >= 0.05) items.push({ key: `e${entry.id}-gap`, entry, description: 'Diferencia con el total de la boleta', quantity: 1, amount: gap, tipo: 'Sin clasificar' })
+  }
+  return items
+}
+
+/** Gastos del mes: resumen por tipo de producto y dos vistas, por boleta o producto por producto. */
+function ExpenseViews({ entries, onOpen }: { entries: FinEntry[]; onOpen: (entry: FinEntry) => void }) {
+  const [view, setView] = useState<'boletas' | 'productos'>('boletas')
+  const [tipo, setTipo] = useState<string | null>(null)
+  const items = useMemo(() => itemsOf(entries), [entries])
+  const groups = useMemo(() => {
+    const map = new Map<string, Item[]>()
+    for (const item of items) map.set(item.tipo, [...(map.get(item.tipo) || []), item])
+    return [...map]
+      .map(([name, list]) => ({ name, list: [...list].sort((a, b) => b.amount - a.amount), total: sum(list.map((i) => i.amount)) }))
+      .sort((a, b) => b.total - a.total)
+  }, [items])
+  const total = sum(entries.map((e) => e.amount))
+  const rows = groups.filter((g) => g.total > 0).map((g) => [g.name, g.total] as [string, number])
+  // Al elegir un tipo en el resumen se ve qué productos lo forman.
+  const pick = (name: string) => {
+    const next = tipo === name ? null : name
+    setTipo(next)
+    if (next) setView('productos')
+  }
+  const shown = tipo ? groups.filter((g) => g.name === tipo) : groups
+
+  return (
+    <>
+      <RankBars title="En qué se fue este mes" hint="Por tipo de producto. Toca uno para ver qué compraste." rows={rows} active={tipo} onPick={pick} limit={6} />
+      <div className="fin-view-bar">
+        <div className="segmented" role="tablist" aria-label="Cómo ver los gastos">
+          <button role="tab" aria-selected={view === 'boletas'} className={view === 'boletas' ? 'is-active' : ''} onClick={() => { setView('boletas'); setTipo(null) }}>
+            Por boleta
+          </button>
+          <button role="tab" aria-selected={view === 'productos'} className={view === 'productos' ? 'is-active' : ''} onClick={() => setView('productos')}>
+            Por producto
+          </button>
+        </div>
+        {tipo ? (
+          <button type="button" className="link-btn" onClick={() => setTipo(null)}>
+            Ver todos los tipos
+          </button>
+        ) : null}
+      </div>
+      {view === 'boletas' ? (
+        <EntryTable entries={entries} onOpen={onOpen} />
+      ) : (
+        <div className="stack fin-groups">
+          {shown.map((group) => (
+            <section key={group.name} className="card table-card">
+              <header className="fin-group-head">
+                <h2 className="section-title">{group.name}</h2>
+                <span className="fin-group-total">
+                  <strong>{soles(group.total)}</strong>
+                  <span className="small muted">{total > 0 ? `${Math.round((group.total / total) * 100)}% del mes` : ''}</span>
+                </span>
+              </header>
+              <table className="data-table fin-table fin-items">
+                <tbody>
+                  {group.list.map((item) => (
+                    <tr key={item.key} onClick={() => onOpen(item.entry)} className="is-clickable">
+                      <td className="nowrap">{item.entry.date.slice(8, 10)}/{item.entry.date.slice(5, 7)}</td>
+                      <td>
+                        {item.description}
+                        {item.quantity > 1 ? <span className="small muted"> × {item.quantity}</span> : null}
+                      </td>
+                      <td className="small muted">{item.entry.brand || item.entry.merchant}</td>
+                      <td className="num">{soles(item.amount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          ))}
+          <p className="fin-month-total">
+            <span>{tipo ? `Total de ${tipo.toLowerCase()}` : 'Total del mes'}</span>
+            <strong>{soles(tipo ? shown[0]?.total || 0 : total)}</strong>
+          </p>
+        </div>
+      )}
+    </>
   )
 }
 

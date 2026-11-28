@@ -448,43 +448,33 @@ function CreateEvent({ onClose }: { onClose: () => void }) {
   )
 }
 
-/** Inicio de Finanzas personales: tres caminos en vez de «Crear evento». */
-function FinanceHome({ onEvents }: { onEvents: () => void }) {
-  const options = [
-    { id: 'ingresos', icon: 'download' as const, title: 'Ingresos', hint: 'Sube tu boleta de pago o anótalo a mano: neto y cada concepto.' },
-    { id: 'gastos', icon: 'upload' as const, title: 'Gastos', hint: 'Foto o PDF de la boleta: cada producto queda con su rubro.' },
-    { id: 'inversiones', icon: 'chart' as const, title: 'Inversiones', hint: 'Depósitos, fondos, acciones: cuánto pusiste y cuánto vale hoy.' },
+/** Inicio de Finanzas personales: la cámara en grande, el dashboard y las fotos guardadas. */
+function FinanceHome({ events, onEvents }: { events: EventSummary[]; onEvents: () => void }) {
+  const manual = [
+    { id: 'ingresos', icon: 'download' as const, title: 'Ingreso' },
+    { id: 'gastos', icon: 'upload' as const, title: 'Gasto' },
+    { id: 'inversiones', icon: 'chart' as const, title: 'Inversión' },
   ]
   return (
-    <div className="stack">
+    <div className="stack fin-start">
       <div className="page-head">
         <div>
           <h1>Mis finanzas</h1>
-          <p className="muted">¿Qué quieres registrar?</p>
+          <p className="muted">Toma la foto y Juntay arma tus cuentas.</p>
         </div>
-        <div className="btn-group">
-          <Button variant="outline" icon="users" onClick={onEvents}>
-            Mis eventos
-          </Button>
-          <a className="btn btn-primary btn-md" href="/finanzas#/resumen">
-            <Icon name="chart" size={17} /> Ver resumen del mes
-          </a>
-        </div>
+        <Button variant="outline" icon="users" onClick={onEvents}>
+          Mis eventos
+        </Button>
       </div>
-      <div className="fin-home">
-        {options.map((option) => (
-          <a key={option.id} className="fin-home-card" href={`/finanzas#/${option.id}`}>
-            <span className="fin-home-icon">
-              <Icon name={option.icon} size={24} />
-            </span>
-            <strong>{option.title}</strong>
-            <span className="muted small">{option.hint}</span>
-            <span className="event-card-go">
-              Entrar <Icon name="arrowRight" size={15} />
-            </span>
+      <PhotoInbox events={events} hero dashboardHref="/finanzas#/resumen" />
+      <p className="fin-manual">
+        <span className="muted small">¿Sin foto? Anótalo a mano:</span>
+        {manual.map((option) => (
+          <a key={option.id} className="btn btn-ghost btn-sm" href={`/finanzas#/${option.id}`}>
+            <Icon name={option.icon} size={15} /> {option.title}
           </a>
         ))}
-      </div>
+      </p>
     </div>
   )
 }
@@ -619,10 +609,7 @@ export function Portal() {
             <Login onLogged={() => void load()} />
           </>
         ) : area === 'finanzas' ? (
-          <div className="stack">
-            <PhotoInbox events={state.events} />
-            <FinanceHome onEvents={() => switchArea('eventos')} />
-          </div>
+          <FinanceHome events={state.events} onEvents={() => switchArea('eventos')} />
         ) : (
           <div className="stack">
             <PhotoInbox events={state.events} />
