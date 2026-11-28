@@ -163,6 +163,19 @@ function sessionUser(req) {
   return getUser(Number(id)) || null
 }
 
+// La sesión se renueva sola con el uso: quien abre Juntay al menos una vez cada 120 días
+// no vuelve a pasar por el ingreso. Se renueva como mucho una vez al día.
+app.use('/api', (req, res, next) => {
+  if (req.path.startsWith('/auth/')) return next()
+  const [id, exp, mac] = readCookie(req, SESSION_COOKIE).split('.')
+  const left = Number(exp) - Date.now()
+  if (id && mac && left > 0 && left < (SESSION_DAYS - 1) * 86400000 && sameSecret(mac, sign(`${id}.${exp}`))) {
+    const value = `${id}.${Date.now() + SESSION_DAYS * 86400000}`
+    setSessionCookie(req, res, `${value}.${sign(value)}`, SESSION_DAYS * 86400)
+  }
+  next()
+})
+
 /** Límite de intentos fallidos del código de un evento, por ventana de 15 minutos. */
 function tooManyAttempts(key, max = MAX_ATTEMPTS) {
   const now = Date.now()

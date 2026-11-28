@@ -92,6 +92,23 @@ function CategoryPicker({
   )
 }
 
+const LAST_LOGIN = 'juntay.lastLogin'
+function readLastLogin(): { name: string; email: string } {
+  try {
+    const saved = JSON.parse(localStorage.getItem(LAST_LOGIN) || '{}')
+    return { name: typeof saved.name === 'string' ? saved.name : '', email: typeof saved.email === 'string' ? saved.email : '' }
+  } catch {
+    return { name: '', email: '' }
+  }
+}
+function saveLastLogin(name: string, email: string) {
+  try {
+    localStorage.setItem(LAST_LOGIN, JSON.stringify({ name, email }))
+  } catch {
+    /* sin almacenamiento */
+  }
+}
+
 function Login({ onLogged }: { onLogged: (user: User) => void }) {
   const [category, setCategory] = useState<EventCategory>(readCategory)
   const pickCategory = (next: EventCategory) => {
@@ -99,8 +116,8 @@ function Login({ onLogged }: { onLogged: (user: User) => void }) {
     saveCategory(next)
   }
   const [config, setConfig] = useState<{ googleClientId: string; nameLogin: boolean; emailVerify: boolean } | null>(null)
-  const [name, setName] = useState('')
-  const [email, setEmail] = useState('')
+  const [name, setName] = useState(() => readLastLogin().name)
+  const [email, setEmail] = useState(() => readLastLogin().email)
   const [news, setNews] = useState(false)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
@@ -117,6 +134,7 @@ function Login({ onLogged }: { onLogged: (user: User) => void }) {
     setMessage(null)
     try {
       const { user } = await action()
+      if (user.email) saveLastLogin(user.name, user.email)
       onLogged(user)
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'No se pudo iniciar sesión')
@@ -505,6 +523,7 @@ export function Portal() {
   const [creating, setCreating] = useState(false)
   const [joining, setJoining] = useState(false)
   const [linkError, setLinkError] = useState<string | null>(null)
+  const [offline, setOffline] = useState(false)
   // Quien eligió «Finanzas personales» ve sus finanzas en vez de la lista de eventos.
   const [area, setArea] = useState<'eventos' | 'finanzas'>(() => (isPersonal(readCategory()) ? 'finanzas' : 'eventos'))
   const switchArea = (next: 'eventos' | 'finanzas') => {
@@ -525,8 +544,19 @@ export function Portal() {
         setLinkError(err instanceof Error ? err.message : 'Ese enlace no es válido. Pide un código nuevo.')
       }
     }
-    return platform
-      .me()
+    setOffline(false)
+    const ask = async () => {
+      for (const wait of [0, 1000, 3000]) {
+        if (wait) await new Promise((done) => setTimeout(done, wait))
+        try {
+          return await platform.me()
+        } catch {
+          /* sin conexión: se reintenta */
+        }
+      }
+      throw new Error('sin conexión')
+    }
+    return ask()
       .then((me) => {
         // Llegó desde el menú Compartir del celular: va al último evento abierto.
         if (params.has('compartido') && me.user) {
@@ -542,7 +572,7 @@ export function Portal() {
         if (me.user && NEXT) return goTo(NEXT)
         setState(me)
       })
-      .catch(() => setState({ user: null, events: [] }))
+      .catch(() => setOffline(true))
   }
 
   useEffect(() => {
@@ -570,7 +600,12 @@ export function Portal() {
       </header>
 
       <main className="portal-main">
-        {!state ? (
+        {offline && !state ? (
+          <div className="splash-inline stack">
+            <p className="muted">No hay conexión con Juntay. Tu sesión sigue abierta.</p>
+            <Button onClick={() => void load()}>Reintentar</Button>
+          </div>
+        ) : !state ? (
           <div className="splash-inline">
             <span className="spinner" />
           </div>
