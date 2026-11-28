@@ -48,7 +48,18 @@ const when = (iso: string) => new Date(iso).toLocaleString('es-PE', { day: 'nume
  * Cámara y fotos por ordenar (en Finanzas, `hero`: la cámara en grande con Dashboard y Mis fotos debajo): la persona toma la foto de una boleta o un pago y después
  * decide si va a sus finanzas, a un evento o a los dos.
  */
-export function PhotoInbox({ events, hero = false, dashboardHref }: { events: EventSummary[]; hero?: boolean; dashboardHref?: string }) {
+export function PhotoInbox({
+  events,
+  hero = false,
+  dashboardHref,
+  onGuest,
+}: {
+  events: EventSummary[]
+  hero?: boolean
+  dashboardHref?: string
+  /** Sin sesión: la cámara y los botones se ven igual, pero al tocarlos se pide entrar. */
+  onGuest?: () => void
+}) {
   // Las fotos no se muestran de entrada: se abren con «Mis fotos» o al llegar con /#fotos.
   const [shown, setShown] = useState(() => window.location.hash === '#fotos')
   const [saved, setSaved] = useState<InboxPhoto | null>(null)
@@ -59,11 +70,14 @@ export function PhotoInbox({ events, hero = false, dashboardHref }: { events: Ev
   const input = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
+    if (onGuest) return setPhotos([])
     fotos
       .list()
       .then((result) => setPhotos(result.photos))
       .catch(() => setPhotos([]))
-  }, [])
+    // Solo cambia al entrar o salir.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [Boolean(onGuest)])
   const box = useRef<HTMLElement>(null)
   useEffect(() => {
     if (photos && window.location.hash === '#fotos') box.current?.scrollIntoView({ block: 'start' })
@@ -92,10 +106,11 @@ export function PhotoInbox({ events, hero = false, dashboardHref }: { events: Ev
 
   const total = photos?.length || 0
   const toggleGallery = () => {
+    if (onGuest) return onGuest()
     setShown((current) => !current)
     setSaved(null)
   }
-  const hint = !total ? 'Aquí quedan las que tomes' : pending ? `${pending} por ordenar` : total === 1 ? '1 foto guardada' : `${total} fotos guardadas`
+  const hint = onGuest ? 'Tus boletas guardadas' : !total ? 'Aquí quedan las que tomes' : pending ? `${pending} por ordenar` : total === 1 ? '1 foto guardada' : `${total} fotos guardadas`
 
   return (
     <section ref={box} id="fotos" className={`photo-inbox ${hero ? 'is-hero' : ''}`} aria-label="Fotos de boletas">
@@ -103,7 +118,7 @@ export function PhotoInbox({ events, hero = false, dashboardHref }: { events: Ev
       <input ref={input} type="file" accept="image/*" capture="environment" hidden onChange={(e) => void add(e.target.files?.[0])} />
       {hero ? (
         <>
-          <button className="shot" disabled={busy} onClick={() => input.current?.click()}>
+          <button className="shot" disabled={busy} onClick={() => (onGuest ? onGuest() : input.current?.click())}>
             <span className="shot-lens" aria-hidden="true">
               {busy ? <span className="spinner" /> : <Icon name="camera" size={34} />}
             </span>
@@ -114,7 +129,15 @@ export function PhotoInbox({ events, hero = false, dashboardHref }: { events: Ev
           </button>
           <div className="shot-nav">
             {dashboardHref ? (
-              <a className="shot-tile" href={dashboardHref}>
+              <a
+                className="shot-tile"
+                href={dashboardHref}
+                onClick={(e) => {
+                  if (!onGuest) return
+                  e.preventDefault()
+                  onGuest()
+                }}
+              >
                 <span className="shot-tile-icon">
                   <Icon name="chart" size={22} />
                 </span>

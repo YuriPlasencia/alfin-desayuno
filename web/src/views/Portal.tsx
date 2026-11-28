@@ -27,6 +27,15 @@ const NEXT = (() => {
   return /^\/e\/[a-z0-9-]+/.test(next) ? next : ''
 })()
 
+/** Si en este dispositivo ya se eligió para qué se usa Juntay. */
+function hasCategory() {
+  try {
+    return Boolean(localStorage.getItem('juntay.categoria'))
+  } catch {
+    return false
+  }
+}
+
 function goTo(path: string) {
   window.location.href = path
 }
@@ -448,20 +457,23 @@ function CreateEvent({ onClose }: { onClose: () => void }) {
   )
 }
 
-/** Inicio de Finanzas personales: solo la cámara y dos botones (el dashboard y las fotos guardadas). */
-function FinanceHome({ events, onEvents }: { events: EventSummary[]; onEvents: () => void }) {
+/**
+ * La portada: solo la cámara y dos botones (el dashboard y las fotos guardadas).
+ * Quien todavía no entró ve lo mismo; al tocar algo se le pide entrar (`onGuest`).
+ */
+function FinanceHome({ events, onEvents, onGuest }: { events: EventSummary[]; onEvents: () => void; onGuest?: () => void }) {
   return (
     <div className="stack fin-start">
       <div className="page-head">
         <div>
-          <h1>Mis finanzas</h1>
+          <h1>{onGuest ? 'Tus cuentas, con una foto' : 'Mis finanzas'}</h1>
           <p className="muted">Toma la foto y Juntay arma tus cuentas.</p>
         </div>
         <Button variant="outline" icon="users" onClick={onEvents}>
-          Mis eventos
+          {onGuest ? 'Organizar un evento' : 'Mis eventos'}
         </Button>
       </div>
-      <PhotoInbox events={events} hero dashboardHref="/finanzas#/resumen" />
+      <PhotoInbox events={events} hero dashboardHref="/finanzas#/resumen" onGuest={onGuest} />
     </div>
   )
 }
@@ -502,7 +514,16 @@ export function Portal() {
   const [linkError, setLinkError] = useState<string | null>(null)
   const [offline, setOffline] = useState(false)
   // Quien eligió «Finanzas personales» ve sus finanzas en vez de la lista de eventos.
-  const [area, setArea] = useState<'eventos' | 'finanzas'>(() => (isPersonal(readCategory()) ? 'finanzas' : 'eventos'))
+  // La portada es la cámara. Va a sus eventos quien lo eligió antes o, sin elección guardada, quien ya tiene eventos.
+  const [picked, setArea] = useState<'eventos' | 'finanzas' | null>(() => (hasCategory() ? (isPersonal(readCategory()) ? 'finanzas' : 'eventos') : null))
+  const area = picked ?? (state?.events.length ? 'eventos' : 'finanzas')
+  // Sin sesión se ve la portada; el ingreso aparece al tocar «Entrar», la cámara o un botón.
+  const [wantLogin, setWantLogin] = useState(() => Boolean(NEXT) || params.has('verificar'))
+  const enter = (category?: EventCategory) => {
+    if (category) saveCategory(category)
+    setWantLogin(true)
+    window.scrollTo(0, 0)
+  }
   const switchArea = (next: 'eventos' | 'finanzas') => {
     setArea(next)
     saveCategory(next === 'finanzas' ? 'finanzas' : 'trabajo')
@@ -558,6 +579,7 @@ export function Portal() {
 
   const logout = async () => {
     await platform.logout().catch(() => {})
+    setWantLogin(false)
     setState({ user: null, events: [] })
   }
 
@@ -573,6 +595,10 @@ export function Portal() {
               Salir
             </Button>
           </div>
+        ) : state && !wantLogin ? (
+          <button className="portal-enter" onClick={() => enter()}>
+            <Icon name="user" size={16} /> Entrar
+          </button>
         ) : null}
       </header>
 
@@ -586,8 +612,13 @@ export function Portal() {
           <div className="splash-inline">
             <span className="spinner" />
           </div>
+        ) : !state.user && !wantLogin ? (
+          <FinanceHome events={[]} onEvents={() => enter('trabajo')} onGuest={() => enter('finanzas')} />
         ) : !state.user ? (
           <>
+            <button className="link-btn portal-back" onClick={() => setWantLogin(false)}>
+              ← Volver
+            </button>
             {linkError ? (
               <p className="gate-error portal-link-error" role="alert">
                 {linkError}

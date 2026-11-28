@@ -6798,3 +6798,34 @@ select {
     transition: none;
   }
 }
+
+/* ---------- portada sin sesión: «Entrar» arriba ---------- */
+
+.portal-enter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--blue);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+}
+
+.portal-enter:hover {
+  background: var(--blue-soft);
+}
+
+.portal-enter:focus-visible {
+  outline: 2px solid var(--yolk);
+  outline-offset: 2px;
+}
+
+.portal-back {
+  display: inline-block;
+  margin-bottom: 12px;
+}
