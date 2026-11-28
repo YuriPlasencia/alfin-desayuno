@@ -2,9 +2,10 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { platform } from '../api'
 import { Brand } from '../components/brand'
 import { PhotoInbox } from '../components/PhotoInbox'
-import { Avatar, Button, Field, Icon, Input, Modal } from '../components/ui'
+import { Avatar, Button, Field, Icon, Input, Modal, type IconName } from '../components/ui'
 import { daysUntil, formatLongDate } from '../lib/format'
 import { CATEGORIES, CATEGORY_IDS, EVENT_KINDS, isPersonal, readCategory, saveCategory } from '../lib/categories'
+import { Calculadora } from './Calculadora'
 import type { EventCategory, EventSummary, EventType, User } from '../types'
 
 declare global {
@@ -27,14 +28,25 @@ const NEXT = (() => {
   return /^\/e\/[a-z0-9-]+/.test(next) ? next : ''
 })()
 
-/** Si en este dispositivo ya se eligió para qué se usa Juntay. */
-function hasCategory() {
-  try {
-    return Boolean(localStorage.getItem('juntay.categoria'))
-  } catch {
-    return false
-  }
+/** Las pantallas de la portada, según lo que sigue al # de la dirección. */
+type HubCategory = 'familiar' | 'trabajo' | 'entretenimiento'
+type Route = 'inicio' | 'eventos' | 'finanzas' | 'mias' | 'calculadora' | HubCategory
+const HUB: { id: HubCategory; label: string; icon: IconName; hint: string }[] = [
+  { id: 'familiar', label: 'Familia', icon: 'heart', hint: 'Cumpleaños, almuerzos, amigo secreto' },
+  { id: 'trabajo', label: 'Trabajo', icon: 'clipboard', hint: 'Desayunos, almuerzos y cenas del equipo' },
+  { id: 'entretenimiento', label: 'Amigos', icon: 'sparkles', hint: 'Paseos, fiestas, partidos' },
+]
+function readRoute(): Route {
+  const hash = window.location.hash
+  if (hash === '#fotos' || hash === '#/finanzas/mias') return 'mias'
+  if (hash === '#/finanzas/calculadora') return 'calculadora'
+  if (hash === '#/finanzas') return 'finanzas'
+  if (hash === '#/eventos') return 'eventos'
+  const category = HUB.find((item) => hash === `#/eventos/${item.id}`)
+  return category ? category.id : 'inicio'
 }
+/** Los eventos de antes no tienen categoría: se muestran en Trabajo. */
+const hubCategoryOf = (event: EventSummary): HubCategory => HUB.find((item) => item.id === event.category)?.id || 'trabajo'
 
 function goTo(path: string) {
   window.location.href = path
@@ -118,12 +130,17 @@ function saveLastLogin(name: string, email: string) {
   }
 }
 
+/** Lo que se puede hacer con Juntay: se muestra junto al cuadro para entrar. */
+const CAN_DO: { icon: IconName; text: string }[] = [
+  { icon: 'camera', text: 'Guarda tus boletas con una foto: Juntay lee los montos' },
+  { icon: 'chart', text: 'Ve tus ingresos, gastos e inversiones de cada mes' },
+  { icon: 'users', text: 'Organiza eventos con tu familia, tu trabajo o tus amigos' },
+  { icon: 'wallet', text: 'Junta las cuotas por Yape o Plin, con la foto de cada pago' },
+  { icon: 'gift', text: 'Arma el amigo secreto con papelito privado y lista de deseos' },
+  { icon: 'target', text: 'Calcula la cuota de un préstamo o la TIR de un proyecto' },
+]
+
 function Login({ onLogged }: { onLogged: (user: User) => void }) {
-  const [category, setCategory] = useState<EventCategory>(readCategory)
-  const pickCategory = (next: EventCategory) => {
-    setCategory(next)
-    saveCategory(next)
-  }
   const [config, setConfig] = useState<{ googleClientId: string; nameLogin: boolean; emailVerify: boolean } | null>(null)
   const [name, setName] = useState(() => readLastLogin().name)
   const [email, setEmail] = useState(() => readLastLogin().email)
@@ -177,30 +194,19 @@ function Login({ onLogged }: { onLogged: (user: User) => void }) {
     if (sentTo && code.replace(/\D/g, '').length === 6) void finish(() => platform.verifyEmail({ email: sentTo, code }))
   }
 
-  const info = CATEGORIES[category]
-
   return (
     <div className="portal-login">
-      {/* Primero se elige para qué es; en el celular queda encima del cuadro para entrar. */}
-      <div className="portal-categories">
-        <p className="portal-ask" id="portal-ask">
-          ¿Para qué lo vas a usar?
-        </p>
-        <CategoryPicker value={category} onChange={pickCategory} labelledBy="portal-ask" />
-      </div>
+      {/* Ya no se elige para qué es antes de entrar: se cuenta todo lo que se puede hacer. */}
       <section className="board portal-hero">
-        <h1 className="board-title">{info.title}</h1>
-        <p className="board-sub">{info.sub}</p>
+        <h1 className="board-title">Tus cuentas y tus eventos, en un solo lugar</h1>
+        <p className="board-sub">Entras una vez y tienes todo: tus finanzas, tu calculadora y los eventos con tu familia, tu trabajo y tus amigos.</p>
         <ul className="portal-points">
-          {info.points.map((point) => (
+          {CAN_DO.map((point) => (
             <li key={point.text}>
               <Icon name={point.icon} size={18} /> {point.text}
             </li>
           ))}
         </ul>
-        <p className="portal-kinds muted small">
-          Para {info.types.map((type) => EVENT_KINDS[type].label.toLowerCase()).join(', ').replace(/, ([^,]*)$/, ' y $1')}.
-        </p>
       </section>
 
       <section className="gate portal-access">
@@ -457,26 +463,27 @@ function CreateEvent({ onClose }: { onClose: () => void }) {
   )
 }
 
-/**
- * La portada: solo la cámara y dos botones (el dashboard y las fotos guardadas).
- * Quien todavía no entró ve lo mismo; al tocar algo se le pide entrar (`onGuest`).
- */
-function FinanceHome({ events, onEvents, onGuest }: { events: EventSummary[]; onEvents: () => void; onGuest?: () => void }) {
+/** Un botón grande de la portada: lleva a otra pantalla. */
+function Tile({ href, icon, title, hint }: { href: string; icon: IconName; title: string; hint: string }) {
   return (
-    <div className="stack fin-start">
-      <div className="page-head">
-        <div>
-          <h1>{onGuest ? 'Tus cuentas, con una foto' : 'Mis finanzas'}</h1>
-          <p className="muted">Toma la foto y Juntay arma tus cuentas.</p>
-        </div>
-        <Button variant="outline" icon="users" onClick={onEvents}>
-          {onGuest ? 'Organizar un evento' : 'Mis eventos'}
-        </Button>
-      </div>
-      <PhotoInbox events={events} hero dashboardHref="/finanzas#/resumen" onGuest={onGuest} />
-    </div>
+    <a className="shot-tile" href={href}>
+      <span className="shot-tile-icon">
+        <Icon name={icon} size={22} />
+      </span>
+      <span className="shot-tile-text">
+        <strong>{title}</strong>
+        <span className="muted small">{hint}</span>
+      </span>
+      <Icon name="arrowRight" size={17} />
+    </a>
   )
 }
+
+const Back = ({ href, children }: { href: string; children: string }) => (
+  <a className="link-btn portal-back" href={href}>
+    ← {children}
+  </a>
+)
 
 /** Unirse con el enlace que pasó el equipo (o el nombre corto del evento). */
 function JoinEvent({ onClose }: { onClose: () => void }) {
@@ -507,26 +514,67 @@ function JoinEvent({ onClose }: { onClose: () => void }) {
   )
 }
 
+/** Los eventos de una categoría (Familia, Trabajo o Amigos): lo mismo que antes era «Tus eventos». */
+function EventList({ category, events, onJoin, onCreate }: { category: (typeof HUB)[number]; events: EventSummary[]; onJoin: () => void; onCreate: (category: HubCategory) => void }) {
+  const mine = events.filter((event) => hubCategoryOf(event) === category.id)
+  return (
+    <div className="stack">
+      <Back href="#/eventos">Eventos</Back>
+      <div className="page-head">
+        <div>
+          <h1>{category.label}</h1>
+          <p className="muted">{mine.length === 0 ? 'Crea uno o únete con el enlace que te pasaron.' : 'Entra a la pizarra de cada uno.'}</p>
+        </div>
+        <div className="btn-group">
+          <Button variant="outline" icon="users" onClick={onJoin}>
+            Unirme a un evento
+          </Button>
+          <Button icon="plus" onClick={() => onCreate(category.id)}>
+            Crear evento
+          </Button>
+        </div>
+      </div>
+      {mine.length === 0 ? (
+        <div className="empty">
+          <span className="empty-icon">
+            <Icon name={category.icon} size={22} />
+          </span>
+          <p className="empty-title">Todavía no tienes eventos aquí</p>
+          <p className="muted small">{category.hint}: cada evento tiene su propia pizarra y su código.</p>
+        </div>
+      ) : (
+        <div className="event-grid">
+          {mine.map((event) => (
+            <EventCard key={event.slug} event={event} />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function Portal() {
   const [state, setState] = useState<{ user: User | null; events: EventSummary[] } | null>(null)
   const [creating, setCreating] = useState(false)
   const [joining, setJoining] = useState(false)
   const [linkError, setLinkError] = useState<string | null>(null)
   const [offline, setOffline] = useState(false)
-  // Quien eligió «Finanzas personales» ve sus finanzas en vez de la lista de eventos.
-  // La portada es la cámara. Va a sus eventos quien lo eligió antes o, sin elección guardada, quien ya tiene eventos.
-  const [picked, setArea] = useState<'eventos' | 'finanzas' | null>(() => (hasCategory() ? (isPersonal(readCategory()) ? 'finanzas' : 'eventos') : null))
-  const area = picked ?? (state?.events.length ? 'eventos' : 'finanzas')
+  // Cada pantalla tiene su dirección (#/eventos, #/finanzas…): el botón Atrás del celular funciona.
+  const [route, setRoute] = useState<Route>(readRoute)
+  useEffect(() => {
+    const onHash = () => {
+      setRoute(readRoute())
+      if (window.location.hash !== '#fotos') window.scrollTo(0, 0)
+    }
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [])
   // Sin sesión se ve la portada; el ingreso aparece al tocar «Entrar», la cámara o un botón.
   const [wantLogin, setWantLogin] = useState(() => Boolean(NEXT) || params.has('verificar'))
-  const enter = (category?: EventCategory) => {
-    if (category) saveCategory(category)
-    setWantLogin(true)
-    window.scrollTo(0, 0)
-  }
-  const switchArea = (next: 'eventos' | 'finanzas') => {
-    setArea(next)
-    saveCategory(next === 'finanzas' ? 'finanzas' : 'trabajo')
+  const backHome = () => {
+    setWantLogin(false)
+    window.history.replaceState(null, '', window.location.pathname + window.location.search)
+    setRoute('inicio')
   }
 
   const load = async () => {
@@ -579,9 +627,11 @@ export function Portal() {
 
   const logout = async () => {
     await platform.logout().catch(() => {})
-    setWantLogin(false)
+    backHome()
     setState({ user: null, events: [] })
   }
+
+  const needLogin = Boolean(state && !state.user && (wantLogin || route !== 'inicio'))
 
   return (
     <div className="portal">
@@ -595,8 +645,8 @@ export function Portal() {
               Salir
             </Button>
           </div>
-        ) : state && !wantLogin ? (
-          <button className="portal-enter" onClick={() => enter()}>
+        ) : state && !needLogin ? (
+          <button className="portal-enter" onClick={() => setWantLogin(true)}>
             <Icon name="user" size={16} /> Entrar
           </button>
         ) : null}
@@ -612,13 +662,13 @@ export function Portal() {
           <div className="splash-inline">
             <span className="spinner" />
           </div>
-        ) : !state.user && !wantLogin ? (
-          <FinanceHome events={[]} onEvents={() => enter('trabajo')} onGuest={() => enter('finanzas')} />
-        ) : !state.user ? (
+        ) : needLogin ? (
           <>
-            <button className="link-btn portal-back" onClick={() => setWantLogin(false)}>
-              ← Volver
-            </button>
+            {NEXT ? null : (
+              <button className="link-btn portal-back" onClick={backHome}>
+                ← Volver
+              </button>
+            )}
             {linkError ? (
               <p className="gate-error portal-link-error" role="alert">
                 {linkError}
@@ -626,46 +676,96 @@ export function Portal() {
             ) : null}
             <Login onLogged={() => void load()} />
           </>
-        ) : area === 'finanzas' ? (
-          <FinanceHome events={state.events} onEvents={() => switchArea('eventos')} />
-        ) : (
-          <div className="stack">
-            <PhotoInbox events={state.events} />
+        ) : route === 'inicio' ? (
+          <div className="stack fin-start">
             <div className="page-head">
               <div>
-                <h1>Tus eventos</h1>
-                <p className="muted">
-                  {state.events.length === 0 ? 'Crea uno o únete con el enlace que te pasó tu equipo.' : 'Entra a la pizarra de cada uno.'}
-                </p>
-              </div>
-              <div className="btn-group">
-                <Button variant="soft" icon="wallet" onClick={() => switchArea('finanzas')}>
-                  Mis finanzas
-                </Button>
-                <Button variant="outline" icon="users" onClick={() => setJoining(true)}>
-                  Unirme a un evento
-                </Button>
-                <Button icon="plus" onClick={() => setCreating(true)}>
-                  Crear evento
-                </Button>
+                <h1>{state.user ? `Hola, ${state.user.name.split(' ')[0]}` : 'Tus cuentas, con una foto'}</h1>
+                <p className="muted">Toma la foto de una boleta o elige a dónde ir.</p>
               </div>
             </div>
-            {state.events.length === 0 ? (
-              <div className="empty">
-                <span className="empty-icon">
-                  <Icon name="sparkles" size={22} />
-                </span>
-                <p className="empty-title">Todavía no tienes eventos</p>
-                <p className="muted small">Un desayuno, un aniversario, un paseo: cada evento tiene su propia pizarra y su código.</p>
-              </div>
-            ) : (
-              <div className="event-grid">
-                {state.events.map((event) => (
-                  <EventCard key={event.slug} event={event} />
-                ))}
-              </div>
-            )}
+            <PhotoInbox
+              events={state.events}
+              hero
+              bare
+              onGuest={
+                state.user
+                  ? undefined
+                  : () => {
+                      window.location.hash = '#/finanzas/mias'
+                    }
+              }
+            />
+            <div className="shot-nav">
+              <Tile href="#/eventos" icon="users" title="Eventos" hint="Familia, trabajo y amigos" />
+              <Tile href="#/finanzas" icon="wallet" title="Finanzas" hint="Mis finanzas y calculadora" />
+            </div>
           </div>
+        ) : route === 'eventos' ? (
+          <div className="stack fin-start">
+            <Back href="#/">Inicio</Back>
+            <div className="page-head">
+              <div>
+                <h1>Eventos</h1>
+                <p className="muted">¿Con quién es? Cada evento tiene su pizarra y su código.</p>
+              </div>
+              <Button variant="outline" icon="users" onClick={() => setJoining(true)}>
+                Unirme a un evento
+              </Button>
+            </div>
+            <div className="hub-list">
+              {HUB.map((item) => {
+                const count = state.events.filter((event) => hubCategoryOf(event) === item.id).length
+                return <Tile key={item.id} href={`#/eventos/${item.id}`} icon={item.icon} title={item.label} hint={count ? `${count} ${count === 1 ? 'evento' : 'eventos'}` : item.hint} />
+              })}
+            </div>
+          </div>
+        ) : route === 'finanzas' ? (
+          <div className="stack fin-start">
+            <Back href="#/">Inicio</Back>
+            <div className="page-head">
+              <div>
+                <h1>Finanzas</h1>
+                <p className="muted">Tus cuentas de cada mes y una calculadora para decidir mejor.</p>
+              </div>
+            </div>
+            <div className="shot-nav">
+              <Tile href="#/finanzas/mias" icon="wallet" title="Mis finanzas" hint="Boletas, panel y fotos" />
+              <Tile href="#/finanzas/calculadora" icon="target" title="Calculadora" hint="Cuentas, cuotas y TIR" />
+            </div>
+          </div>
+        ) : route === 'mias' ? (
+          <div className="stack fin-start">
+            <Back href="#/finanzas">Finanzas</Back>
+            <div className="page-head">
+              <div>
+                <h1>Mis finanzas</h1>
+                <p className="muted">Toma la foto y Juntay arma tus cuentas.</p>
+              </div>
+            </div>
+            <PhotoInbox events={state.events} hero dashboardHref="/finanzas#/resumen" />
+          </div>
+        ) : route === 'calculadora' ? (
+          <div className="stack fin-start">
+            <Back href="#/finanzas">Finanzas</Back>
+            <div className="page-head">
+              <div>
+                <h1>Calculadora</h1>
+                <p className="muted">Cuentas rápidas, la cuota de un préstamo y la TIR de un proyecto.</p>
+              </div>
+            </div>
+            <Calculadora />
+          </div>
+        ) : (
+          <EventList
+            category={HUB.find((item) => item.id === route) || HUB[1]}
+            events={state.events}
+            onJoin={() => setJoining(true)}
+            onCreate={(category) => {
+              saveCategory(category)
+              setCreating(true)
+            }}
+          />
         )}
       </main>
       {creating ? <CreateEvent onClose={() => setCreating(false)} /> : null}

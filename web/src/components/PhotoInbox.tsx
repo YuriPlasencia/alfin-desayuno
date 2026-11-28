@@ -51,11 +51,14 @@ const when = (iso: string) => new Date(iso).toLocaleString('es-PE', { day: 'nume
 export function PhotoInbox({
   events,
   hero = false,
+  bare = false,
   dashboardHref,
   onGuest,
 }: {
   events: EventSummary[]
   hero?: boolean
+  /** Solo la cámara, sin los botones de Dashboard y Mis fotos (la portada). */
+  bare?: boolean
   dashboardHref?: string
   /** Sin sesión: la cámara y los botones se ven igual, pero al tocarlos se pide entrar. */
   onGuest?: () => void
@@ -127,6 +130,7 @@ export function PhotoInbox({
               <span>Una boleta, un pago, una constancia. Juntay lee los montos por ti.</span>
             </span>
           </button>
+          {bare ? null : (
           <div className="shot-nav">
             {dashboardHref ? (
               <a
@@ -160,6 +164,7 @@ export function PhotoInbox({
               <Icon name="chevronDown" size={17} className="shot-tile-caret" />
             </button>
           </div>
+          )}
         </>
       ) : (
         <div className="photo-inbox-head">

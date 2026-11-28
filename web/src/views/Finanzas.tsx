@@ -131,7 +131,7 @@ export function Finanzas() {
         </a>
         <div className="portal-user">
           <PendingPhotosLink className="btn btn-ghost btn-sm" />
-          <a className="btn btn-ghost btn-sm" href="/" onClick={() => localStorage.setItem('juntay.categoria', 'trabajo')}>
+          <a className="btn btn-ghost btn-sm" href="/#/eventos">
             <Icon name="users" size={16} /> Mis eventos
           </a>
           <Button variant="ghost" size="sm" onClick={() => void platform.logout().finally(() => (window.location.href = '/'))}>

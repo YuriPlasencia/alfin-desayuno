@@ -6829,3 +6829,39 @@ select {
   display: inline-block;
   margin-bottom: 12px;
 }
+
+/* ---------- portada: botones de Eventos y Finanzas ---------- */
+
+.hub-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+a.portal-back {
+  justify-self: start;
+  margin-bottom: 0;
+  text-decoration: none;
+}
+
+@media (max-width: 640px) {
+  .hub-list .shot-tile {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .hub-list .shot-tile > svg {
+    position: static;
+  }
+}
+
+.hub-list .shot-tile-text span {
+  white-space: normal;
+}
+
+@media (max-width: 640px) {
+  .shot-tile-text span {
+    white-space: normal;
+  }
+}
