@@ -448,13 +448,8 @@ function CreateEvent({ onClose }: { onClose: () => void }) {
   )
 }
 
-/** Inicio de Finanzas personales: la cámara en grande, el dashboard y las fotos guardadas. */
+/** Inicio de Finanzas personales: solo la cámara y dos botones (el dashboard y las fotos guardadas). */
 function FinanceHome({ events, onEvents }: { events: EventSummary[]; onEvents: () => void }) {
-  const manual = [
-    { id: 'ingresos', icon: 'download' as const, title: 'Ingreso' },
-    { id: 'gastos', icon: 'upload' as const, title: 'Gasto' },
-    { id: 'inversiones', icon: 'chart' as const, title: 'Inversión' },
-  ]
   return (
     <div className="stack fin-start">
       <div className="page-head">
@@ -467,14 +462,6 @@ function FinanceHome({ events, onEvents }: { events: EventSummary[]; onEvents: (
         </Button>
       </div>
       <PhotoInbox events={events} hero dashboardHref="/finanzas#/resumen" />
-      <p className="fin-manual">
-        <span className="muted small">¿Sin foto? Anótalo a mano:</span>
-        {manual.map((option) => (
-          <a key={option.id} className="btn btn-ghost btn-sm" href={`/finanzas#/${option.id}`}>
-            <Icon name={option.icon} size={15} /> {option.title}
-          </a>
-        ))}
-      </p>
     </div>
   )
 }

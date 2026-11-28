@@ -120,7 +120,7 @@ export function PhotoInbox({ events, hero = false, dashboardHref }: { events: Ev
                 </span>
                 <span className="shot-tile-text">
                   <strong>Dashboard</strong>
-                  <span className="muted small">Tu mes en números</span>
+                  <span className="muted small">Panel, ingresos, gastos e inversiones</span>
                 </span>
                 <Icon name="arrowRight" size={17} />
               </a>
