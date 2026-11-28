@@ -32,7 +32,7 @@ export default defineConfig({
       manifest: {
         name: 'Juntay',
         short_name: 'Juntay',
-        description: 'Arma tus eventos en equipo: actividades, acuerdos, cuotas y gastos con constancia, en una pizarra en vivo.',
+        description: 'Toma foto a tu boleta y Juntay anota tus gastos. Arma la vaca del grupo por Yape o Plin, con la constancia de cada aporte: tu familia, tu trabajo y tus amigos.',
         lang: 'es',
         start_url: '/',
         scope: '/',

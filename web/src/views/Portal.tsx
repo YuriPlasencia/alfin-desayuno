@@ -636,7 +636,7 @@ export function Portal() {
   return (
     <div className="portal">
       <header className="portal-top">
-        <Brand subtitle="Eventos en equipo" />
+        <Brand subtitle="Tus gastos y la vaca del grupo" />
         {state?.user ? (
           <div className="portal-user">
             <Avatar member={{ name: state.user.name, color: '#1D3FBF', photo_url: state.user.picture }} size="sm" />
