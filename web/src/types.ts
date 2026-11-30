@@ -380,6 +380,21 @@ export interface InboxPhoto {
   event_at: string
 }
 
+/** Un correo reenviado a la dirección privada de la persona, a la espera de ir a Mis finanzas. */
+export interface InboxMail {
+  id: number
+  sender: string
+  subject: string
+  /** Las primeras palabras del correo. */
+  preview: string
+  created_at: string
+  finanzas_at: string
+  /** Trae un PDF adjunto (se lee ese, en vez del texto). */
+  has_doc: boolean
+  /** Imágenes adjuntas que pasaron a Mis fotos. */
+  photos: number
+}
+
 export interface EventSummary {
   slug: string
   name: string

@@ -20,6 +20,7 @@ const KIND = {
   'creó evento': 'Creó un evento',
   'se unió': 'Se unió a un evento',
   actividad: 'Actividad en el evento',
+  permiso: 'Permiso de uso de datos',
 }
 
 /** Datos de cada evento: nombre, categoría y su registro de actividad (para reconstruir lo de antes). */
@@ -91,7 +92,7 @@ export function buildHistory(events = eventInfo()) {
 
 /** Una fila por persona: nombre, correo, primera vez, última vez y cuánto usa Juntay. */
 export function buildPeople() {
-  const users = pdb.prepare('SELECT id, name, email, news_opt_in, created_at, last_login_at FROM users ORDER BY created_at ASC').all()
+  const users = pdb.prepare('SELECT id, name, email, news_opt_in, commercial_at, created_at, last_login_at FROM users ORDER BY created_at ASC').all()
   const events = eventInfo()
   const history = buildHistory(events)
   const nameOf = new Map([...events].map(([slug, e]) => [slug, e.name]))
@@ -115,6 +116,8 @@ export function buildPeople() {
       name: u.name,
       email: u.email,
       news: u.news_opt_in ? 'sí' : 'no',
+      // Uso comercial de sus datos: la fecha en que lo autorizó ('' si no).
+      commercial: u.commercial_at || '',
       first: u.created_at,
       last_login: u.last_login_at,
       last_activity: stats.last || u.last_login_at,
@@ -139,8 +142,8 @@ const csv = (header, rows) => '﻿' + [header, ...rows].map((r) => r.map(cell).j
 
 export function peopleCsv() {
   return csv(
-    ['id', 'nombre', 'correo', 'acepta_novedades', 'primera_vez', 'ultimo_ingreso', 'ultima_actividad', 'acciones', 'eventos', 'organiza', 'categorias', 'nombres_de_eventos', 'llego_desde'],
-    buildPeople().map((p) => [p.id, p.name, p.email, p.news, p.first, p.last_login, p.last_activity, p.actions, p.events, p.organizes, p.categories, p.event_names, p.source]),
+    ['id', 'nombre', 'correo', 'acepta_novedades', 'uso_comercial_desde', 'primera_vez', 'ultimo_ingreso', 'ultima_actividad', 'acciones', 'eventos', 'organiza', 'categorias', 'nombres_de_eventos', 'llego_desde'],
+    buildPeople().map((p) => [p.id, p.name, p.email, p.news, p.commercial, p.first, p.last_login, p.last_activity, p.actions, p.events, p.organizes, p.categories, p.event_names, p.source]),
   )
 }
 

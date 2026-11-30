@@ -54,6 +54,7 @@ export function PhotoInbox({
   bare = false,
   dashboardHref,
   onGuest,
+  opened,
 }: {
   events: EventSummary[]
   hero?: boolean
@@ -62,6 +63,8 @@ export function PhotoInbox({
   dashboardHref?: string
   /** Sin sesión: la cámara y los botones se ven igual, pero al tocarlos se pide entrar. */
   onGuest?: () => void
+  /** Una foto recién llegada (del menú Compartir): se abre de una vez la pregunta de a dónde va. */
+  opened?: InboxPhoto | null
 }) {
   // Las fotos no se muestran de entrada: se abren con «Mis fotos» o al llegar con /#fotos.
   const [shown, setShown] = useState(() => window.location.hash === '#fotos')
@@ -69,7 +72,10 @@ export function PhotoInbox({
   const [photos, setPhotos] = useState<InboxPhoto[] | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [open, setOpen] = useState<InboxPhoto | null>(null)
+  const [open, setOpen] = useState<InboxPhoto | null>(opened ?? null)
+  useEffect(() => {
+    if (opened) setOpen(opened)
+  }, [opened])
   const input = useRef<HTMLInputElement>(null)
 
   useEffect(() => {

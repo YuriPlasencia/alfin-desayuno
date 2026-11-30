@@ -31,6 +31,12 @@ services:
       # Remitente (opcional; por defecto "Juntay <acceso@juntay.pe>")
       - key: MAIL_FROM
         sync: false
+      # Correos de pagos: dominio donde Resend recibe (p. ej. recibos.juntay.pe) y secreto del
+      # webhook email.received (whsec_...). Sin los dos, la sección no aparece. Ver README.
+      - key: INBOUND_DOMAIN
+        sync: false
+      - key: RESEND_WEBHOOK_SECRET
+        sync: false
       # Lectura de boletas y constancias con Claude; sin clave o si falla, sigue el OCR
       - key: ANTHROPIC_API_KEY
         sync: false

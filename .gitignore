@@ -16,3 +16,5 @@ debug.log
 respaldo-*.json
 *.traineddata
 
+# Notas y claves personales: nunca al repositorio
+me/

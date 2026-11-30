@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { finanzas, fotos, platform } from '../api'
+import { correo, finanzas, fotos, platform } from '../api'
 import { Brand } from '../components/brand'
 import { Button, EmptyState, Field, Icon, IconButton, Input, Modal, Select } from '../components/ui'
 import { soles } from '../lib/format'
 import { compressImageFile } from '../lib/image'
 import { fileToDataUrl, readPdf } from '../lib/pdf'
-import { takeInboxPhotoForFinanzas } from '../lib/shared'
+import { inboxMailDocument, takeInboxMailForFinanzas, takeInboxPhotoForFinanzas } from '../lib/shared'
 import { PendingPhotosLink } from '../components/PhotoInbox'
 import type { FinDraft, FinEntry, FinKind, FinLine, FinState } from '../types'
 import { FinanzasPanel, RankBars } from './FinanzasPanel'
@@ -47,6 +47,8 @@ export function Finanzas() {
   const [scanning, setScanning] = useState(false)
   // La foto de la bandeja «por ordenar» que se está registrando: al guardar, se anota que ya vino aquí.
   const inboxPhoto = useRef<number | null>(null)
+  // Lo mismo para un correo reenviado de la lista «por revisar».
+  const inboxMail = useRef<number | null>(null)
 
   const load = useCallback(() => {
     finanzas
@@ -104,11 +106,33 @@ export function Finanzas() {
     }
   }
 
-  // Llegó desde la bandeja de fotos: se lee como un gasto y se abre para revisar.
+  /** Correo reenviado → lectura → borrador. Con un PDF adjunto se lee ese archivo; si no, el texto. */
+  const scanMail = async (id: number) => {
+    setScanning(true)
+    setError(null)
+    try {
+      const { mail } = await correo.get(id)
+      inboxMail.current = id
+      if (mail.has_doc) return await scan('gasto', await inboxMailDocument(id, mail.doc_name))
+      const result = await finanzas.scanMail(id)
+      // La lectura dice si el correo es un pago hecho o uno recibido: se abre en su pestaña.
+      go(result.kind === 'ingreso' ? 'ingresos' : 'gastos')
+      setEditing({ kind: result.kind, entry: null, draft: result.draft, docId: null, source: result.draft ? result.source : 'manual', warning: result.warning })
+    } catch (err) {
+      inboxMail.current = null
+      setError(err instanceof Error ? err.message : 'No se pudo leer el correo')
+    } finally {
+      setScanning(false)
+    }
+  }
+
+  // Llegó desde la bandeja de fotos o desde un correo reenviado: se lee y se abre para revisar.
   const tookInbox = useRef(false)
   useEffect(() => {
     if (tookInbox.current) return
     tookInbox.current = true
+    const mailId = takeInboxMailForFinanzas()
+    if (mailId) return void scanMail(mailId)
     takeInboxPhotoForFinanzas()
       .then((taken) => {
         if (!taken) return
@@ -199,11 +223,14 @@ export function Finanzas() {
           catalog={state.catalog}
           onClose={() => {
             inboxPhoto.current = null
+            inboxMail.current = null
             setEditing(null)
           }}
           onSaved={() => {
             if (inboxPhoto.current) void fotos.mark(inboxPhoto.current, { finanzas: true }).catch(() => {})
+            if (inboxMail.current) void correo.mark(inboxMail.current).catch(() => {})
             inboxPhoto.current = null
+            inboxMail.current = null
             setEditing(null)
             load()
           }}

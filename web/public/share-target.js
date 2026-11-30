@@ -1,5 +1,6 @@
 /* Recibe imágenes del menú Compartir del celular (Yape, Plin, banco, galería).
-   Las guarda en caché y abre Presupuesto, que las toma y pregunta si es cuota o gasto. */
+   Las guarda en caché y abre la portada, que las pasa a Mis fotos y pregunta si van a las
+   finanzas o a un evento (ver takeSharedPhoto en lib/shared.ts). */
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url)
   if (event.request.method !== 'POST' || url.pathname !== '/compartir') return
@@ -18,7 +19,7 @@ self.addEventListener('fetch', (event) => {
       } catch (error) {
         console.error('[compartir]', error)
       }
-      return Response.redirect('/?compartido=1#/presupuesto', 303)
+      return Response.redirect('/?compartido=1', 303)
     })(),
   )
 })

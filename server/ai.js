@@ -65,10 +65,11 @@ function usageOf(response, started) {
  *   (sin clave o en pausa). Sirve para registrar el consumo aunque la lectura no haya servido.
  * Parámetros:
  * - mime/base64: la imagen (jpeg, png, webp) o el PDF.
+ * - text: en vez de un archivo, el texto a leer (un correo reenviado).
  * - instructions: qué es el documento y qué devolver en cada campo.
  * - schema: función que recibe `z` (zod) y devuelve el esquema de la respuesta.
  */
-export async function readWithClaude({ mime, base64, instructions, schema, maxTokens = 16000 }) {
+export async function readWithClaude({ mime, base64, text, instructions, schema, maxTokens = 16000 }) {
   if (!aiAvailable()) return { data: null, usage: null }
   const started = Date.now()
   try {
@@ -79,9 +80,11 @@ export async function readWithClaude({ mime, base64, instructions, schema, maxTo
     ])
     client ??= new Anthropic({ timeout: TIMEOUT_MS, maxRetries: 1 })
     const source =
-      mime === 'application/pdf'
-        ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: base64 } }
-        : { type: 'image', source: { type: 'base64', media_type: mime, data: base64 } }
+      typeof text === 'string'
+        ? { type: 'text', text }
+        : mime === 'application/pdf'
+          ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: base64 } }
+          : { type: 'image', source: { type: 'base64', media_type: mime, data: base64 } }
     const response = await client.beta.messages.parse({
       model: MODEL,
       max_tokens: maxTokens,

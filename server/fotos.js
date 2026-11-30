@@ -36,6 +36,21 @@ const publicRow = (row) => ({
   event_at: row.event_at,
 })
 
+/**
+ * Guarda una foto (data URL) en la bandeja de la persona. Devuelve { id } o { error } con el
+ * motivo. La usan la cámara y los correos reenviados con una imagen adjunta (ver correo.js).
+ */
+export function saveInboxPhoto(userId, file) {
+  const match = DATA_URL.exec(file)
+  if (!match || file.length > MAX_PHOTO_CHARS) return { error: 'La foto no tiene un formato válido o pesa demasiado' }
+  const count = pdb.prepare('SELECT COUNT(*) AS n FROM inbox_photos WHERE user_id = ?').get(userId).n
+  if (count >= MAX_PHOTOS) return { error: `Tienes ${MAX_PHOTOS} fotos por ordenar. Ordena o quita algunas antes de tomar más.` }
+  const id = Number(
+    pdb.prepare('INSERT INTO inbox_photos (user_id, mime, data, created_at) VALUES (?, ?, ?, ?)').run(userId, match[1].toLowerCase(), file, nowIso()).lastInsertRowid,
+  )
+  return { id }
+}
+
 export function mountFotos(app, { requireUser }) {
   app.get('/api/fotos', requireUser, (req, res) => {
     const rows = pdb
@@ -47,14 +62,9 @@ export function mountFotos(app, { requireUser }) {
 
   app.post('/api/fotos', requireUser, (req, res) => {
     const file = typeof req.body?.file === 'string' ? req.body.file.trim() : ''
-    const match = DATA_URL.exec(file)
-    if (!match || file.length > MAX_PHOTO_CHARS) return res.status(400).json({ error: 'La foto no tiene un formato válido o pesa demasiado' })
-    const count = pdb.prepare('SELECT COUNT(*) AS n FROM inbox_photos WHERE user_id = ?').get(req.user.id).n
-    if (count >= MAX_PHOTOS) return res.status(400).json({ error: `Tienes ${MAX_PHOTOS} fotos por ordenar. Ordena o quita algunas antes de tomar más.` })
-    const id = Number(
-      pdb.prepare('INSERT INTO inbox_photos (user_id, mime, data, created_at) VALUES (?, ?, ?, ?)').run(req.user.id, match[1].toLowerCase(), file, nowIso()).lastInsertRowid,
-    )
-    res.status(201).json({ photo: publicRow(pdb.prepare('SELECT * FROM inbox_photos WHERE id = ?').get(id)) })
+    const saved = saveInboxPhoto(req.user.id, file)
+    if (saved.error) return res.status(400).json({ error: saved.error })
+    res.status(201).json({ photo: publicRow(pdb.prepare('SELECT * FROM inbox_photos WHERE id = ?').get(saved.id)) })
   })
 
   // La imagen, solo para su dueño (la pide una etiqueta <img>, con la cookie de sesión).

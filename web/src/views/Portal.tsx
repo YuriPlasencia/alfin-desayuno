@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { platform } from '../api'
 import { Brand } from '../components/brand'
+import { COMMERCIAL_HREF, COMMERCIAL_LABEL, DataPermission } from '../components/DataPermission'
+import { MailInbox } from '../components/MailInbox'
 import { PhotoInbox } from '../components/PhotoInbox'
 import { Avatar, Button, Field, Icon, Input, Modal, type IconName } from '../components/ui'
 import { daysUntil, formatLongDate } from '../lib/format'
 import { CATEGORIES, CATEGORY_IDS, EVENT_KINDS, isPersonal, readCategory, saveCategory } from '../lib/categories'
+import { takeSharedPhoto } from '../lib/shared'
 import { Calculadora } from './Calculadora'
-import type { EventCategory, EventSummary, EventType, User } from '../types'
+import type { EventCategory, EventSummary, EventType, InboxPhoto, User } from '../types'
 
 declare global {
   interface Window {
@@ -144,7 +147,8 @@ function Login({ onLogged }: { onLogged: (user: User) => void }) {
   const [config, setConfig] = useState<{ googleClientId: string; nameLogin: boolean; emailVerify: boolean } | null>(null)
   const [name, setName] = useState(() => readLastLogin().name)
   const [email, setEmail] = useState(() => readLastLogin().email)
-  const [news, setNews] = useState(false)
+  // Permiso opcional de uso comercial de los datos: vale para cualquier forma de entrar.
+  const [commercial, setCommercial] = useState(false)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   // Comprobación de correo: después de enviar, se pide el código que llegó.
@@ -174,7 +178,7 @@ function Login({ onLogged }: { onLogged: (user: User) => void }) {
     setBusy(true)
     setMessage(null)
     try {
-      await platform.startEmail(name.trim(), email.trim(), news, NEXT)
+      await platform.startEmail(name.trim(), email.trim(), commercial, NEXT)
       setSentTo(email.trim().toLowerCase())
       setCode('')
     } catch (err) {
@@ -187,7 +191,7 @@ function Login({ onLogged }: { onLogged: (user: User) => void }) {
     e.preventDefault()
     if (!name.trim() || !emailOk) return
     if (config?.emailVerify) void sendCode()
-    else void finish(() => platform.loginName(name.trim(), email.trim(), news))
+    else void finish(() => platform.loginName(name.trim(), email.trim(), commercial))
   }
   const byCode = (e: FormEvent) => {
     e.preventDefault()
@@ -211,8 +215,16 @@ function Login({ onLogged }: { onLogged: (user: User) => void }) {
 
       <section className="gate portal-access">
         <h2 className="splash-title">{NEXT ? 'Entra para unirte al evento' : 'Entra a Juntay'}</h2>
+        {config && !sentTo ? (
+          <label className="portal-news portal-consent">
+            <input type="checkbox" checked={commercial} onChange={(e) => setCommercial(e.target.checked)} />
+            <span>
+              {COMMERCIAL_LABEL} <a href={COMMERCIAL_HREF}>Qué significa</a>
+            </span>
+          </label>
+        ) : null}
         {config?.googleClientId ? (
-          <GoogleButton clientId={config.googleClientId} onCredential={(credential) => void finish(() => platform.loginGoogle(credential))} />
+          <GoogleButton clientId={config.googleClientId} onCredential={(credential) => void finish(() => platform.loginGoogle(credential, commercial))} />
         ) : null}
         {config?.googleClientId && !config.nameLogin ? (
           <p className="portal-privacy muted small">
@@ -265,15 +277,11 @@ function Login({ onLogged }: { onLogged: (user: User) => void }) {
                 inputMode="email"
               />
             </Field>
-            <label className="portal-news">
-              <input type="checkbox" checked={news} onChange={(e) => setNews(e.target.checked)} />
-              <span>Quiero recibir novedades de Juntay por correo</span>
-            </label>
             <Button type="submit" disabled={busy || !name.trim() || !emailOk}>
               {busy ? (config.emailVerify ? 'Enviando…' : 'Entrando…') : config.emailVerify ? 'Enviarme el código' : 'Entrar'}
             </Button>
             <p className="portal-privacy muted small">
-              Usamos tu correo para identificarte en tus eventos. No lo compartimos. Las novedades llegan solo si marcas la casilla. Al entrar aceptas los{' '}
+              Usamos tu correo para identificarte en tus eventos. No lo compartimos con nadie. Las novedades y ofertas llegan solo si marcas la casilla de arriba. Al entrar aceptas los{' '}
               <a href="/terminos">términos y condiciones</a> y la <a href="/privacidad">política de privacidad</a>.
             </p>
           </form>
@@ -557,8 +565,11 @@ export function Portal() {
   const [state, setState] = useState<{ user: User | null; events: EventSummary[] } | null>(null)
   const [creating, setCreating] = useState(false)
   const [joining, setJoining] = useState(false)
+  const [permissions, setPermissions] = useState(false)
   const [linkError, setLinkError] = useState<string | null>(null)
   const [offline, setOffline] = useState(false)
+  // La imagen que llegó del menú Compartir del celular, ya guardada en Mis fotos.
+  const [sharedPhoto, setSharedPhoto] = useState<InboxPhoto | null>(null)
   // Cada pantalla tiene su dirección (#/eventos, #/finanzas…): el botón Atrás del celular funciona.
   const [route, setRoute] = useState<Route>(readRoute)
   useEffect(() => {
@@ -603,8 +614,9 @@ export function Portal() {
       throw new Error('sin conexión')
     }
     return ask()
-      .then((me) => {
-        // Llegó desde el menú Compartir del celular: va al último evento abierto.
+      .then(async (me) => {
+        // Llegó desde el menú Compartir del celular (Yape, Plin, el banco, la galería): la imagen
+        // queda en Mis fotos y se pregunta si va a las finanzas o a un evento.
         if (params.has('compartido') && me.user) {
           let last = ''
           try {
@@ -612,8 +624,18 @@ export function Portal() {
           } catch {
             /* sin almacenamiento */
           }
-          const target = last || me.events[0]?.slug
-          if (target) return goTo(`/e/${target}/?compartido=1#/presupuesto`)
+          const known = me.events.some((event) => event.slug === last) ? last : me.events[0]?.slug || ''
+          try {
+            const photo = await takeSharedPhoto(known)
+            if (photo) {
+              // La dirección con la que abre el celular trae #/presupuesto: aquí va la portada.
+              window.history.replaceState(null, '', window.location.pathname)
+              setRoute('inicio')
+              setSharedPhoto(photo)
+            }
+          } catch (err) {
+            setLinkError(err instanceof Error ? err.message : 'No se pudo guardar la imagen que compartiste.')
+          }
         }
         if (me.user && NEXT) return goTo(NEXT)
         setState(me)
@@ -684,10 +706,16 @@ export function Portal() {
                 <p className="muted">Toma la foto de una boleta o elige a dónde ir.</p>
               </div>
             </div>
+            {linkError && state.user ? (
+              <p className="gate-error" role="alert">
+                {linkError}
+              </p>
+            ) : null}
             <PhotoInbox
               events={state.events}
               hero
               bare
+              opened={sharedPhoto}
               onGuest={
                 state.user
                   ? undefined
@@ -744,6 +772,7 @@ export function Portal() {
               </div>
             </div>
             <PhotoInbox events={state.events} hero dashboardHref="/finanzas#/resumen" />
+            <MailInbox />
           </div>
         ) : route === 'calculadora' ? (
           <div className="stack fin-start">
@@ -768,6 +797,16 @@ export function Portal() {
           />
         )}
       </main>
+      {state?.user ? (
+        <footer className="portal-foot small">
+          <a href="/terminos">Términos</a>
+          <a href="/privacidad">Privacidad</a>
+          <button className="link-btn" onClick={() => setPermissions(true)}>
+            Uso de mis datos
+          </button>
+        </footer>
+      ) : null}
+      {permissions ? <DataPermission onClose={() => setPermissions(false)} /> : null}
       {creating ? <CreateEvent onClose={() => setCreating(false)} /> : null}
       {joining ? <JoinEvent onClose={() => setJoining(false)} /> : null}
     </div>

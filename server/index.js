@@ -37,7 +37,9 @@ import {
   listUserEvents,
   membership,
   migrateLegacy,
+  permissionsOf,
   sessionSecret,
+  setCommercial,
   setEventCode,
   setMemberLink,
   upsertGoogleUser,
@@ -47,6 +49,7 @@ import { scrapeQuoteImage } from './ocr.js'
 import { recordRead } from './usage.js'
 import { mountAdmin } from './admin.js'
 import { linkVisitor, mountVisits } from './visits.js'
+import { mountCorreo } from './correo.js'
 import { mountFinanzas } from './finanzas.js'
 import { mountFotos } from './fotos.js'
 import { EMAIL_VERIFY, checkLoginCode, sendLoginCode } from './mail.js'
@@ -93,7 +96,15 @@ app.use((req, res, next) => {
   next()
 })
 
-app.use(express.json({ limit: '15mb' }))
+// El aviso de un correo entrante se firma sobre el cuerpo tal como llegó: se guarda sin tocar (ver correo.js).
+app.use(
+  express.json({
+    limit: '15mb',
+    verify: (req, _res, buf) => {
+      if (req.originalUrl === '/api/correo/entrante') req.rawBody = buf
+    },
+  }),
+)
 
 // ---------- sesiones y cuentas (Juntay) ----------
 // Se entra con Google (GOOGLE_CLIENT_ID) o, si no está configurado, con el nombre.
@@ -217,6 +228,8 @@ app.post('/api/auth/google', async (req, res) => {
       picture: info.picture || '',
       emailVerified: info.email_verified === true || info.email_verified === 'true',
     })
+    // La casilla de uso comercial, si la marcó antes de tocar el botón de Google.
+    if (req.body?.commercial === true) setCommercial(userId, true)
     startSession(req, res, userId, 'Google')
     res.json({ user: getUser(userId) })
   } catch {
@@ -234,7 +247,7 @@ app.post('/api/auth/name', (req, res) => {
   const email = String(req.body?.email || '').trim().toLowerCase()
   if (!name) return res.status(400).json({ error: 'Escribe tu nombre' })
   if (email.length > 254 || !EMAIL.test(email)) return res.status(400).json({ error: 'Escribe un correo válido' })
-  const userId = createNameUser({ name, email, newsOptIn: req.body?.news === true })
+  const userId = createNameUser({ name, email, newsOptIn: req.body?.news === true, commercial: req.body?.commercial === true })
   startSession(req, res, userId, 'nombre y correo')
   res.json({ user: getUser(userId) })
 })
@@ -255,7 +268,7 @@ app.post('/api/auth/email/start', async (req, res) => {
   }
   keys.forEach(failAttempt)
   try {
-    await sendLoginCode({ name, email, news: req.body?.news === true, next: safeNext(req.body?.next) })
+    await sendLoginCode({ name, email, news: req.body?.news === true, commercial: req.body?.commercial === true, next: safeNext(req.body?.next) })
     res.json({ ok: true })
   } catch (err) {
     console.error('[correo]', err)
@@ -276,7 +289,7 @@ app.post('/api/auth/email/verify', (req, res) => {
     failAttempt(key)
     return res.status(401).json({ error: result.error })
   }
-  const userId = signInVerified({ name: result.name, email: result.email, newsOptIn: result.news })
+  const userId = signInVerified({ name: result.name, email: result.email, newsOptIn: result.news, commercial: result.commercial })
   startSession(req, res, userId, req.body?.token ? 'enlace del correo' : 'código del correo')
   res.json({ user: getUser(userId), next: result.next })
 })
@@ -293,6 +306,17 @@ function requireUser(req, res, next) {
   req.user = user
   next()
 }
+
+// Uso comercial de los datos: la persona lo autoriza o lo retira cuando quiere (ver /privacidad#uso-comercial).
+app.get('/api/me/permisos', requireUser, (req, res) => {
+  res.setHeader('Cache-Control', 'no-store')
+  res.json(permissionsOf(req.user.id))
+})
+app.patch('/api/me/permisos', requireUser, (req, res) => {
+  if (typeof req.body?.commercial !== 'boolean') return res.status(400).json({ error: 'Indica si lo autorizas o no' })
+  setCommercial(req.user.id, req.body.commercial)
+  res.json(permissionsOf(req.user.id))
+})
 
 app.post('/api/events', requireUser, (req, res) => {
   const body = req.body || {}
@@ -1481,6 +1505,9 @@ mountFinanzas(app, { requireUser, tooManyAttempts, failAttempt })
 
 // Fotos por ordenar: se toman con la cámara y después van a las finanzas o a un evento.
 mountFotos(app, { requireUser })
+
+// Correos por revisar: lo que cada persona reenvía a su dirección privada (banco, Yape, delivery).
+mountCorreo(app, { requireUser })
 
 // ---------- static ----------
 

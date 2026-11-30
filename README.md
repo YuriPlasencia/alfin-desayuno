@@ -52,6 +52,21 @@ El OCR entra solo, sin que nadie haga nada, cuando:
 
 Tras 2 fallas seguidas de Claude, la app usa solo el OCR durante 2 minutos y luego vuelve a intentar. Cada lectura con Claude se cobra en la cuenta de Anthropic; en los eventos hay un tope de 60 lecturas por persona cada 15 minutos (pasado el tope sigue el OCR). El código está en `server/ai.js`.
 
+### Pagos desde el celular y desde el correo
+
+Además de la cámara, hay dos formas de traer un pago a Juntay sin escribirlo:
+
+- **Compartir** (Android, con la app instalada): en Yape, Plin, el banco o la galería, toca **Compartir** y elige **Juntay**. La imagen queda en **Mis fotos** y la app pregunta si va a tus finanzas o a un evento. No requiere configuración.
+- **Correos de pagos**: cada persona tiene una dirección privada (en **Finanzas → Mis finanzas → Correos de pagos**). Lo que reenvía ahí —el aviso de su banco, la constancia de Yape o Plin, el recibo de un delivery— aparece en su lista y desde ahí lo lleva a Mis finanzas, donde se lee y se revisa antes de guardar. Juntay no entra al buzón de nadie: solo ve lo que cada persona reenvía. Las imágenes adjuntas pasan a Mis fotos; si el correo trae un PDF, se lee ese archivo.
+
+Los correos se reciben con [Resend](https://resend.com) (el mismo servicio del código de ingreso). Para activarlo:
+
+1. En Resend, **Domains** → abre tu dominio (o agrega un subdominio, p. ej. `recibos.juntay.pe`, para no tocar el correo del dominio principal) → activa **Receiving** y crea en tu DNS el registro **MX** que muestra esa página.
+2. En Resend, **Webhooks** → **Add webhook**: dirección `https://juntay.pe/api/correo/entrante`, evento `email.received`. Copia el **Signing secret** (empieza con `whsec_`).
+3. En Render agrega `INBOUND_DOMAIN` (el dominio del paso 1, sin `@`) y `RESEND_WEBHOOK_SECRET` (el secreto del paso 2). `RESEND_API_KEY` ya está, por el código de ingreso.
+
+Sin esas variables, la sección **Correos de pagos** no aparece. Para probar sin tocar el DNS, Resend da una dirección propia (`<id>.resend.app`, en **Emails → Receiving**) que puedes poner en `INBOUND_DOMAIN`. Cada correo recibido cuenta en la cuota de Resend igual que uno enviado. El código está en `server/correo.js`.
+
 ---
 
 ## 1. Qué incluye esta primera versión
@@ -133,10 +148,12 @@ Las bases quedan en `data/` (SQLite): `juntay.db` (cuentas y eventos) y `events/
 ## 3. Estructura del proyecto
 
 ```
-Juntada/
+juntay/
 ├─ server/
 │  ├─ db.js          # SQLite (node:sqlite), esquema y consultas del bootstrap
 │  ├─ seed.js        # datos de ejemplo realistas (16 personas / 80 invitados)
+│  ├─ fotos.js       # fotos por ordenar (cámara, Compartir y adjuntos de correos)
+│  ├─ correo.js      # correos de pagos: dirección de reenvío y recepción (Resend)
 │  └─ index.js       # API REST + SSE + servido del build
 ├─ web/
 │  ├─ index.html

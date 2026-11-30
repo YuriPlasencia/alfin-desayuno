@@ -3789,6 +3789,51 @@ select {
   accent-color: var(--blue);
 }
 
+/* La casilla opcional de uso comercial de los datos, antes de los botones para entrar. */
+.portal-consent {
+  text-align: left;
+}
+
+.portal-consent a {
+  white-space: nowrap;
+}
+
+/* El enlace al detalle del permiso tiene que verse como enlace. */
+.portal-consent a,
+.data-permission a {
+  color: var(--blue);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Pie de la portada: términos, privacidad y el permiso de uso de los datos. */
+.portal-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 22px;
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 0 28px 32px;
+}
+
+.portal-foot a,
+.portal-foot .link-btn {
+  color: var(--muted);
+  font-size: inherit;
+  font-weight: 600;
+}
+
+.data-permission {
+  display: grid;
+  gap: 12px;
+}
+
+.data-permission p {
+  margin: 0;
+}
+
 .portal-sent {
   margin: 0;
   font-size: 14.5px;
@@ -6737,6 +6782,171 @@ select {
   border-radius: var(--radius-lg);
   background: var(--board);
   box-shadow: var(--shadow);
+}
+
+/* ---------- correos de pagos: la dirección de reenvío y lo que llegó ---------- */
+
+.mail-inbox {
+  display: grid;
+  gap: 12px;
+}
+
+.mail-inbox > .shot-tile {
+  width: 100%;
+}
+
+.mail-panel {
+  display: grid;
+  gap: 16px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--board);
+  box-shadow: var(--shadow);
+}
+
+.mail-how {
+  display: grid;
+  gap: 10px;
+}
+
+.mail-how p,
+.mail-help p {
+  margin: 0;
+  max-width: 68ch;
+}
+
+.mail-address {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.mail-address code {
+  flex: 1 1 240px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--well);
+  color: var(--ink);
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.mail-help {
+  color: var(--ink-2);
+}
+
+.mail-help summary {
+  width: fit-content;
+  padding: 6px 0;
+  color: var(--blue);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mail-help summary:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.mail-help[open] {
+  display: grid;
+  gap: 8px;
+}
+
+.mail-renew {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--amber-soft);
+}
+
+.mail-list-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.mail-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.mail-row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--well);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+
+.mail-row:hover {
+  border-color: var(--blue-line);
+}
+
+.mail-row:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+.mail-row-text {
+  flex: 1;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mail-row-text > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mail-row .badge {
+  flex: none;
+}
+
+.mail-body {
+  max-height: 300px;
+  margin: 0;
+  padding: 12px 14px;
+  overflow: auto;
+  border-radius: 12px;
+  background: var(--well);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mail-row {
+    transition: none;
+  }
 }
 
 .fin-manual {

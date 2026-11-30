@@ -37,7 +37,8 @@ pdb.exec(`
 
 /**
  * Guarda una lectura.
- * - kind: 'evento' (constancia o cotización de un evento), 'gasto' o 'ingreso' (Mis finanzas).
+ * - kind: 'evento' (constancia o cotización de un evento), 'gasto' o 'ingreso' (Mis finanzas),
+ *   'correo' (un correo reenviado que se lleva a Mis finanzas).
  * - source: 'ia' (leyó Claude), 'ocr' (leyó el respaldo) o 'sin lectura' (ninguno pudo).
  * - usage: lo que devolvió readWithClaude; null si no se llamó a Claude.
  * Los tokens se guardan aunque al final haya leído el OCR: esa llamada a Claude también se cobra.
@@ -77,7 +78,7 @@ export function readsUsed(userId) {
 
 const DAY = "substr(datetime(at, '-5 hours'), 1, 10)"
 const dayOfIso = (iso) => new Date(new Date(iso).getTime() - 5 * 3600000).toISOString().slice(0, 10)
-const KIND = { evento: 'Constancias y cotizaciones', gasto: 'Boletas de compra', ingreso: 'Boletas de pago' }
+const KIND = { evento: 'Constancias y cotizaciones', gasto: 'Boletas de compra', ingreso: 'Boletas de pago', correo: 'Correos reenviados' }
 
 /** Todo lo que muestra el panel sobre lecturas y consumo, para los últimos `days` días. */
 export function usageSummary(days) {

@@ -52,7 +52,7 @@ async function sendMail({ to, subject, text, html }) {
 }
 
 /** Crea un código nuevo (anula los anteriores de ese correo) y lo envía. */
-export async function sendLoginCode({ name, email, news, next }) {
+export async function sendLoginCode({ name, email, news, commercial, next }) {
   const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0')
   const token = crypto.randomBytes(32).toString('base64url')
   const now = nowIso()
@@ -60,10 +60,10 @@ export async function sendLoginCode({ name, email, news, next }) {
   pdb.prepare('UPDATE login_codes SET used_at = ? WHERE email = ? AND used_at IS NULL').run(now, email)
   const { lastInsertRowid } = pdb
     .prepare(
-      `INSERT INTO login_codes (email, name, news, code_hash, token_hash, next, expires_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO login_codes (email, name, news, commercial, code_hash, token_hash, next, expires_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    .run(email, name, news ? 1 : 0, codeHash(email, code), tokenHash(token), next || '', expires, now)
+    .run(email, name, news ? 1 : 0, commercial ? 1 : 0, codeHash(email, code), tokenHash(token), next || '', expires, now)
 
   const link = `${APP_URL}/?verificar=${token}`
   const pretty = `${code.slice(0, 3)} ${code.slice(3)}`
@@ -103,5 +103,5 @@ export function checkLoginCode({ email, code, token }) {
     }
   }
   pdb.prepare('UPDATE login_codes SET used_at = ?, ok_at = ? WHERE id = ?').run(now, now, row.id)
-  return { name: row.name, email: row.email, news: Boolean(row.news), next: row.next }
+  return { name: row.name, email: row.email, news: Boolean(row.news), commercial: Boolean(row.commercial), next: row.next }
 }

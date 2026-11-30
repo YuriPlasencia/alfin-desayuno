@@ -1,4 +1,4 @@
-import type { Bootstrap, EventCategory, EventSummary, EventType, FinDraft, FinEntry, FinKind, FinState, InboxPhoto, TaskOption, PresenceStats, ScrapedQuote, SecretState, User } from './types'
+import type { Bootstrap, EventCategory, EventSummary, EventType, FinDraft, FinEntry, FinKind, FinState, InboxMail, InboxPhoto, TaskOption, PresenceStats, ScrapedQuote, SecretState, User } from './types'
 
 /** Por qué el servidor no deja pasar: falta iniciar sesión, unirse al evento o el evento no existe. */
 export type GateReason = 'login' | 'join' | 'no-event'
@@ -159,6 +159,9 @@ export const finanzas = {
   /** Lee una boleta: devuelve un borrador para revisar (no guarda el movimiento). */
   scan: (body: { kind: 'ingreso' | 'gasto'; file: string; text?: string; image?: string }) =>
     request<{ doc_id: number; source: 'ocr' | 'ia' | 'manual'; warning: string; draft: FinDraft | null }>('/api/finanzas/scan', json(body)),
+  /** Lee el texto de un correo reenviado: la lectura dice si es un gasto o un ingreso. */
+  scanMail: (id: number) =>
+    request<{ kind: 'ingreso' | 'gasto'; doc_id: null; source: 'ocr' | 'ia' | 'manual'; warning: string; draft: FinDraft | null }>('/api/finanzas/scan-mail', json({ id })),
 }
 
 /** Fotos por ordenar: se toman con la cámara y después van a las finanzas o a un evento. */
@@ -171,18 +174,36 @@ export const fotos = {
   remove: (id: number) => request<{ ok: boolean }>(`/api/fotos/${id}`, { method: 'DELETE' }),
 }
 
+/** Correos por revisar: lo que la persona reenvía a su dirección privada (banco, Yape, delivery). */
+export const correo = {
+  /** enabled: false si el servidor no tiene configurada la recepción de correos. */
+  list: () => request<{ enabled: boolean; address: string; mails: InboxMail[]; max: number }>('/api/correo'),
+  get: (id: number) => request<{ mail: InboxMail & { body: string; doc_name: string } }>(`/api/correo/${id}`),
+  /** Dirección del PDF adjunto, para descargarlo. */
+  document: (id: number) => `/api/correo/${id}/documento`,
+  mark: (id: number) => request<{ mail: InboxMail }>(`/api/correo/${id}`, { method: 'PATCH', body: JSON.stringify({ finanzas: true }) }),
+  remove: (id: number) => request<{ ok: boolean }>(`/api/correo/${id}`, { method: 'DELETE' }),
+  /** Cambia la dirección: la anterior deja de recibir. */
+  renew: () => request<{ address: string }>('/api/correo/direccion', { method: 'POST' }),
+}
+
 /** Juntay: cuentas y eventos (fuera de un evento). */
 export const platform = {
   config: () => request<{ googleClientId: string; nameLogin: boolean; emailVerify: boolean }>('/api/config'),
   /** Manda un código de 6 dígitos y un enlace al correo. */
-  startEmail: (name: string, email: string, news: boolean, next: string) =>
-    request<{ ok: boolean }>('/api/auth/email/start', json({ name, email, news, next })),
+  startEmail: (name: string, email: string, commercial: boolean, next: string) =>
+    request<{ ok: boolean }>('/api/auth/email/start', json({ name, email, commercial, next })),
   /** Entra con el código (y el correo) o con el enlace del correo. */
   verifyEmail: (body: { email?: string; code?: string; token?: string }) =>
     request<{ user: User; next: string }>('/api/auth/email/verify', json(body)),
   me: () => request<{ user: User | null; events: EventSummary[] }>('/api/me'),
-  loginGoogle: (credential: string) => request<{ user: User }>('/api/auth/google', json({ credential })),
-  loginName: (name: string, email: string, news: boolean) => request<{ user: User }>('/api/auth/name', json({ name, email, news })),
+  /** commercial: la casilla opcional de uso comercial de los datos, tal como estaba al entrar. */
+  loginGoogle: (credential: string, commercial = false) => request<{ user: User }>('/api/auth/google', json({ credential, commercial })),
+  loginName: (name: string, email: string, commercial: boolean) => request<{ user: User }>('/api/auth/name', json({ name, email, commercial })),
+  /** Qué autorizó la persona: uso comercial de sus datos (y desde cuándo) o solo novedades por correo. */
+  permissions: () => request<{ commercial: boolean; commercial_at: string; news: boolean }>('/api/me/permisos'),
+  setPermissions: (commercial: boolean) =>
+    request<{ commercial: boolean; commercial_at: string; news: boolean }>('/api/me/permisos', { method: 'PATCH', body: JSON.stringify({ commercial }) }),
   logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
   createEvent: (body: { name: string; date: string; time: string; location: string; guests: number; code: string; type: EventType; category: EventCategory }) =>
     request<{ slug: string }>('/api/events', json(body)),

@@ -1,4 +1,6 @@
-import { fotos } from '../api'
+import { correo, fotos } from '../api'
+import { compressImageFile } from './image'
+import type { InboxPhoto } from '../types'
 
 const CACHE = 'alfin-compartido'
 const KEY = '/compartido/constancia'
@@ -21,6 +23,30 @@ export async function takeSharedFile(): Promise<File | null> {
   }
 }
 
+/** Deja una imagen donde Presupuesto recoge las compartidas. */
+async function stashSharedFile(file: File) {
+  const cache = await caches.open(CACHE)
+  await cache.put(KEY, new Response(file, { headers: { 'Content-Type': file.type, 'X-Nombre': encodeURIComponent(file.name) } }))
+}
+
+/**
+ * La imagen que llegó del menú Compartir pasa a Mis fotos, donde la persona decide si va a sus
+ * finanzas o a un evento. Devuelve la foto guardada, o null si no llegó ninguna imagen.
+ * Si la bandeja no la acepta (está llena) y hay un evento, se abre ese evento con la imagen, como antes.
+ */
+export async function takeSharedPhoto(fallbackEvent: string): Promise<InboxPhoto | null> {
+  const file = await takeSharedFile()
+  if (!file) return null
+  try {
+    return (await fotos.add(await compressImageFile(file, 1800, 0.85))).photo
+  } catch (error) {
+    if (!fallbackEvent) throw error
+    await stashSharedFile(file)
+    window.location.href = `/e/${fallbackEvent}/?compartido=1#/presupuesto`
+    return null
+  }
+}
+
 const INBOX_KEY = 'juntay.fotoParaFinanzas'
 
 async function inboxPhotoFile(id: number): Promise<File> {
@@ -36,9 +62,7 @@ async function inboxPhotoFile(id: number): Promise<File> {
  */
 export async function sendInboxPhotoToEvent(id: number, slug: string): Promise<void> {
   if (!('caches' in window)) throw new Error('Este navegador no permite pasar la foto. Súbela desde el evento.')
-  const file = await inboxPhotoFile(id)
-  const cache = await caches.open(CACHE)
-  await cache.put(KEY, new Response(file, { headers: { 'Content-Type': file.type, 'X-Nombre': encodeURIComponent(file.name) } }))
+  await stashSharedFile(await inboxPhotoFile(id))
   await fotos.mark(id, { event: slug })
   window.location.href = `/e/${slug}/?compartido=1#/presupuesto`
 }
@@ -64,6 +88,36 @@ export async function takeInboxPhotoForFinanzas(): Promise<{ id: number; file: F
   }
   if (!(id > 0)) return null
   return { id, file: await inboxPhotoFile(id) }
+}
+
+const MAIL_KEY = 'juntay.correoParaFinanzas'
+
+/** Lleva un correo de la lista a Mis finanzas, que lo lee y abre el movimiento para revisar. */
+export function sendInboxMailToFinanzas(id: number) {
+  try {
+    sessionStorage.setItem(MAIL_KEY, String(id))
+  } catch {
+    /* sin almacenamiento: igual se abre Mis finanzas */
+  }
+  window.location.href = '/finanzas#/gastos'
+}
+
+/** El correo pendiente de registrar en Mis finanzas (se entrega una sola vez). */
+export function takeInboxMailForFinanzas(): number | null {
+  try {
+    const id = Number(sessionStorage.getItem(MAIL_KEY))
+    sessionStorage.removeItem(MAIL_KEY)
+    return id > 0 ? id : null
+  } catch {
+    return null
+  }
+}
+
+/** El PDF adjunto de un correo, como archivo, para leerlo igual que una boleta subida. */
+export async function inboxMailDocument(id: number, name: string): Promise<File> {
+  const response = await fetch(correo.document(id))
+  if (!response.ok) throw new Error('Ese correo ya no tiene su PDF')
+  return new File([await response.blob()], name || 'adjunto.pdf', { type: 'application/pdf' })
 }
 
 const OPTION_KEY = 'alfin.gastoDesdeFoto'

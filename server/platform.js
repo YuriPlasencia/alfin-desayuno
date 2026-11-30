@@ -77,6 +77,8 @@ for (const [column, definition] of [
   ['news_opt_in', 'INTEGER NOT NULL DEFAULT 0'],
   ['consent_at', 'TEXT'],
   ['email_verified', 'INTEGER NOT NULL DEFAULT 0'],
+  // Permiso de uso comercial de los datos: cuándo se dio (vacío: no se dio o se retiró).
+  ['commercial_at', 'TEXT'],
 ]) {
   if (!pdb.prepare('PRAGMA table_info(users)').all().some((col) => col.name === column)) {
     pdb.exec(`ALTER TABLE users ADD COLUMN ${column} ${definition};`)
@@ -131,6 +133,8 @@ pdb.exec(`
 for (const [column, definition] of [
   ['ok_at', 'TEXT'],
   ['send_error', "TEXT NOT NULL DEFAULT ''"],
+  // La casilla de uso comercial marcada al pedir el código (vale cuando el código sirve para entrar).
+  ['commercial', 'INTEGER NOT NULL DEFAULT 0'],
 ]) {
   if (!pdb.prepare('PRAGMA table_info(login_codes)').all().some((col) => col.name === column)) {
     pdb.exec(`ALTER TABLE login_codes ADD COLUMN ${column} ${definition};`)
@@ -140,6 +144,33 @@ if (!pdb.prepare("SELECT 1 FROM meta WHERE key = 'login_stats_since'").get()) {
   pdb.prepare("INSERT INTO meta (key, value) VALUES ('login_stats_since', ?)").run(nowIso())
 }
 
+/*
+ * Permiso de uso comercial de los datos (opcional y aparte de lo necesario para usar la app; ver
+ * /privacidad#uso-comercial). Al darlo se anota cuándo; al retirarlo se borra la fecha y también
+ * se apagan las novedades por correo. Cada cambio queda en el historial de la persona.
+ * news_opt_in sin commercial_at es el permiso anterior: solo novedades por correo.
+ */
+export function setCommercial(userId, on) {
+  const row = pdb.prepare('SELECT commercial_at, news_opt_in FROM users WHERE id = ?').get(userId)
+  if (!row) return
+  const now = nowIso()
+  if (on) {
+    if (row.commercial_at) return
+    pdb.prepare('UPDATE users SET commercial_at = ?, news_opt_in = 1, consent_at = COALESCE(consent_at, ?) WHERE id = ?').run(now, now, userId)
+    recordHistory(userId, 'permiso', '', 'Autorizó el uso comercial de sus datos')
+  } else {
+    if (!row.commercial_at && !row.news_opt_in) return
+    pdb.prepare('UPDATE users SET commercial_at = NULL, news_opt_in = 0 WHERE id = ?').run(userId)
+    recordHistory(userId, 'permiso', '', row.commercial_at ? 'Retiró el permiso de uso comercial de sus datos' : 'Dejó de recibir novedades por correo')
+  }
+}
+
+/** Qué autorizó la persona: uso comercial de sus datos (y desde cuándo) o solo novedades por correo. */
+export function permissionsOf(userId) {
+  const row = pdb.prepare('SELECT commercial_at, news_opt_in FROM users WHERE id = ?').get(userId)
+  return { commercial: Boolean(row?.commercial_at), commercial_at: row?.commercial_at || '', news: Boolean(row?.news_opt_in) }
+}
+
 export const isVerified = (userId) => Boolean(pdb.prepare('SELECT email_verified FROM users WHERE id = ?').get(userId)?.email_verified)
 
 /**
@@ -147,7 +178,7 @@ export const isVerified = (userId) => Boolean(pdb.prepare('SELECT email_verified
  * Si había cuentas antiguas (sin comprobar) con ese correo, se queda con la más usada
  * para que la persona conserve sus eventos.
  */
-export function signInVerified({ name, email, newsOptIn }) {
+export function signInVerified({ name, email, newsOptIn, commercial = false }) {
   const now = nowIso()
   const verified = pdb.prepare('SELECT id FROM users WHERE email = ? AND email_verified = 1 ORDER BY last_login_at DESC LIMIT 1').get(email)
   const legacy = verified
@@ -169,6 +200,7 @@ export function signInVerified({ name, email, newsOptIn }) {
       )
       .run(now, newsOptIn ? 1 : 0, newsOptIn ? 1 : 0, now, existing.id)
     if (legacy) recordHistory(existing.id, 'correo verificado', '', 'Comprobó su correo con el código')
+    if (commercial) setCommercial(existing.id, true)
     return existing.id
   }
   const result = pdb
@@ -178,6 +210,7 @@ export function signInVerified({ name, email, newsOptIn }) {
     .run(`correo:${crypto.randomUUID()}`, email, name, '', now, now, newsOptIn ? 1 : 0, newsOptIn ? now : null)
   const id = Number(result.lastInsertRowid)
   recordHistory(id, 'registro', '', 'Se registró con su correo comprobado')
+  if (commercial) setCommercial(id, true)
   return id
 }
 
@@ -185,7 +218,7 @@ export function signInVerified({ name, email, newsOptIn }) {
  * Entrada con nombre y correo (sin Google). El correo no se verifica, así que no sirve para
  * recuperar una cuenta: cada entrada crea una cuenta nueva y nadie toma la de otro escribiendo su correo.
  */
-export function createNameUser({ name, email, newsOptIn }) {
+export function createNameUser({ name, email, newsOptIn, commercial = false }) {
   const now = nowIso()
   const result = pdb
     .prepare(
@@ -194,6 +227,7 @@ export function createNameUser({ name, email, newsOptIn }) {
     .run(`nombre:${crypto.randomUUID()}`, email, name, '', now, now, newsOptIn ? 1 : 0, newsOptIn ? now : null)
   const id = Number(result.lastInsertRowid)
   recordHistory(id, 'registro', '', 'Se registró con nombre y correo')
+  if (commercial) setCommercial(id, true)
   return id
 }
 
