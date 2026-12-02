@@ -385,6 +385,8 @@ export interface InboxMail {
   id: number
   sender: string
   subject: string
+  /** Si es el correo con el que Gmail pide confirmar el reenvío: su código y la cuenta que lo pidió. */
+  confirm: { code: string; account: string } | null
   /** Las primeras palabras del correo. */
   preview: string
   created_at: string

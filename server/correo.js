@@ -227,10 +227,28 @@ async function receive(data) {
 // Lo que el programa de correo agrega al reenviar: no dice nada del pago.
 const FORWARD_NOISE = /^(?:-{2,}\s*(?:forwarded message|mensaje reenviado)\s*-{2,}|(?:de|from|date|fecha|subject|asunto|to|para|enviado el|sent)\s*:.*)$/gim
 
+/**
+ * ¿Es el correo con el que Gmail pide confirmar una dirección de reenvío? Llega cuando la persona
+ * agrega su dirección de Juntay en Gmail, y trae un código que hay que escribir allá: se devuelve
+ * ese código (y la cuenta de Gmail que lo pidió) para mostrarlo destacado. null si es otro correo.
+ * Solo se saca el código, nunca el enlace: confirmar se hace en el Gmail de la persona.
+ */
+export function gmailConfirm({ sender, subject, body }) {
+  if (!/forwarding-noreply@google\.com/i.test(String(sender || ''))) return null
+  // Asunto: «(#123456789) Confirmación de reenvío de Gmail: recibir correo de persona@gmail.com».
+  const code =
+    /\(#\s*(\d{6,12})\s*\)/.exec(String(subject || ''))?.[1] ||
+    /(?:confirmation code|c[oó]digo de confirmaci[oó]n)\s*:?\s*(\d{6,12})/i.exec(String(body || ''))?.[1]
+  if (!code) return null
+  const account = /([^\s<>()«»"':,]+@[^\s<>()«»"':,]+\.[a-z]{2,})\s*$/i.exec(String(subject || '').trim())?.[1] || ''
+  return { code, account: account.toLowerCase().slice(0, 120) }
+}
+
 const publicRow = (row) => ({
   id: row.id,
   sender: row.sender,
   subject: row.subject,
+  confirm: gmailConfirm(row),
   preview: row.body.replace(FORWARD_NOISE, ' ').replace(/\s+/g, ' ').trim().slice(0, 140),
   created_at: row.created_at,
   finanzas_at: row.finanzas_at,

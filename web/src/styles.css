@@ -6860,6 +6860,54 @@ select {
   gap: 8px;
 }
 
+.mail-help .segmented {
+  justify-self: start;
+}
+
+.mail-steps {
+  max-width: 68ch;
+}
+
+.mail-steps li {
+  min-height: 23px;
+  line-height: 1.5;
+}
+
+.mail-steps .mail-address {
+  margin-top: 8px;
+}
+
+/* El enlace va dentro de la frase: sin el alto de botón que tiene suelto. */
+.mail-steps .link-btn {
+  display: inline;
+  padding: 0;
+}
+
+/* El código de Gmail: cifras grandes y separadas, para leerlo o dictarlo sin error. */
+.mail-address.is-code code {
+  flex: 0 1 auto;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  font-variant-numeric: tabular-nums;
+}
+
+.mail-confirm {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--blue-soft);
+}
+
+.mail-confirm p {
+  margin: 0;
+}
+
+.mail-confirm code {
+  background: var(--board);
+}
+
 .mail-renew {
   display: grid;
   gap: 8px;

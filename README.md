@@ -57,7 +57,7 @@ Tras 2 fallas seguidas de Claude, la app usa solo el OCR durante 2 minutos y lue
 Además de la cámara, hay dos formas de traer un pago a Juntay sin escribirlo:
 
 - **Compartir** (Android, con la app instalada): en Yape, Plin, el banco o la galería, toca **Compartir** y elige **Juntay**. La imagen queda en **Mis fotos** y la app pregunta si va a tus finanzas o a un evento. No requiere configuración.
-- **Correos de pagos**: cada persona tiene una dirección privada (en **Finanzas → Mis finanzas → Correos de pagos**). Lo que reenvía ahí —el aviso de su banco, la constancia de Yape o Plin, el recibo de un delivery— aparece en su lista y desde ahí lo lleva a Mis finanzas, donde se lee y se revisa antes de guardar. Juntay no entra al buzón de nadie: solo ve lo que cada persona reenvía. Las imágenes adjuntas pasan a Mis fotos; si el correo trae un PDF, se lee ese archivo.
+- **Correos de pagos**: cada persona tiene una dirección privada (en **Finanzas → Mis finanzas → Correos de pagos**). Lo que reenvía ahí —el aviso de su banco, la constancia de Yape o Plin, el recibo de un delivery— aparece en su lista y desde ahí lo lleva a Mis finanzas, donde se lee y se revisa antes de guardar. Juntay no entra al buzón de nadie: solo ve lo que cada persona reenvía. Las imágenes adjuntas pasan a Mis fotos; si el correo trae un PDF, se lee ese archivo. Para que lleguen solos, la misma sección trae la guía paso a paso de la regla de reenvío en Gmail y en Outlook; el código con el que Gmail confirma la dirección llega a esa lista y la app lo muestra destacado, listo para copiar.
 
 Los correos se reciben con [Resend](https://resend.com) (el mismo servicio del código de ingreso). Para activarlo:
 
