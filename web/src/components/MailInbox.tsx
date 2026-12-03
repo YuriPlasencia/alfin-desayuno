@@ -249,12 +249,21 @@ export function MailInbox() {
   // El correo abierto, por su id: así sigue al día mientras la lista se actualiza (una importación que se lee).
   const [openId, setOpenId] = useState<number | null>(null)
 
+  // Dijo que sí a traer sus pagos y todavía no llega ninguna importación: la guía sigue abierta cada
+  // vez que vuelve (solo al cargar la primera vez, para no reabrirla si la cierra).
+  const firstLoad = useRef(true)
   const load = useCallback(() => {
     setLoading(true)
     return correo
       .list()
       .then((result) => {
-        if (result.enabled) setBox({ address: result.address, auto: result.auto, mails: result.mails })
+        if (!result.enabled) return
+        setBox({ address: result.address, auto: result.auto, mails: result.mails })
+        if (firstLoad.current && result.auto && result.welcome_answer === 'si' && !result.mails.some((mail) => mail.bundle)) {
+          setShown(true)
+          setImportOpen(true)
+        }
+        firstLoad.current = false
       })
       .catch(() => {})
       .finally(() => setLoading(false))
