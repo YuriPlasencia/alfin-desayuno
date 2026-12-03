@@ -7,7 +7,46 @@
 .fin-month {
   display: grid;
   gap: 4px;
-  min-width: 170px;
+}
+
+/* Mes anterior · lista de meses · mes siguiente */
+.fin-month-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.fin-month-row .select {
+  min-width: 190px;
+}
+
+.fin-month-row .icon-btn {
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--line);
+  background: var(--board);
+  color: var(--ink-2);
+}
+
+.fin-month-row .icon-btn:hover {
+  border-color: var(--blue-line);
+  color: var(--blue);
+}
+
+.fin-month-prev svg {
+  transform: rotate(90deg);
+}
+
+.fin-month-next svg {
+  transform: rotate(-90deg);
+}
+
+@media (max-width: 640px) {
+  .fin-month,
+  .fin-month-row .select {
+    flex: 1;
+    min-width: 0;
+  }
 }
 
 .fin-tabs {

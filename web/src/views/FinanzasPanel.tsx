@@ -20,7 +20,7 @@ const PERIODS: { months: Period; label: string }[] = [
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
 
 /** Mes AAAA-MM desplazado n meses (n negativo = hacia atrás). */
-function shift(month: string, n: number) {
+export function shift(month: string, n: number) {
   const [y, m] = month.split('-').map(Number)
   const d = new Date(Date.UTC(y, m - 1 + n, 1))
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`
@@ -312,7 +312,9 @@ export function FinanzasPanel({ month, onGo }: { month: string; onGo: (tab: 'ing
     }
   }, [entries, brand, rubro, query])
 
-  const periodLabel = period === 1 ? monthLabel(month) : `${monthLabel(months[0])} – ${monthLabel(months[months.length - 1])}`
+  // Con el año completo: «dic 26» se lee como el 26 de diciembre.
+  const withYear = (m: string) => `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`
+  const periodLabel = period === 1 ? withYear(month) : `${withYear(months[0])} – ${withYear(months[months.length - 1])}`
   const toggle = (current: string | null, set: (v: string | null) => void) => (value: string) => set(current === value ? null : value)
   const q = query.trim()
   const selectionName = [q ? `«${q}»` : '', rubro || '', brand ? `en ${brand}` : ''].filter(Boolean).join(' ')

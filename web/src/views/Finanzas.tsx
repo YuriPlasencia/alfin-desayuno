@@ -8,7 +8,7 @@ import { fileToDataUrl, readPdf } from '../lib/pdf'
 import { entryForFinanzas, inboxMailDocument, takeInboxMailForFinanzas, takeInboxPhotoForFinanzas } from '../lib/shared'
 import { PendingPhotosLink } from '../components/PhotoInbox'
 import type { FinDraft, FinEntry, FinKind, FinLine, FinState } from '../types'
-import { FinanzasPanel, RankBars } from './FinanzasPanel'
+import { FinanzasPanel, RankBars, shift } from './FinanzasPanel'
 import '../finanzas.css'
 
 type Tab = 'resumen' | 'ingresos' | 'gastos' | 'inversiones'
@@ -24,8 +24,12 @@ const readTab = (): Tab => {
   const hash = window.location.hash.replace(/^#\/?/, '') as Tab
   return TABS.some((t) => t.id === hash) ? hash : 'resumen'
 }
-const thisMonth = () => new Date().toISOString().slice(0, 7)
-const today = () => new Date().toISOString().slice(0, 10)
+// Hoy y este mes según el reloj de la persona, no en UTC: de noche en el Perú, en UTC ya es mañana.
+const today = () => {
+  const now = new Date()
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+}
+const thisMonth = () => today().slice(0, 7)
 const sum = (values: number[]) => Math.round(values.reduce((a, b) => a + b, 0) * 100) / 100
 /** «noviembre de 2026», de un mes en AAAA-MM. */
 const monthName = (month: string) => new Date(`${month}-15T12:00:00`).toLocaleDateString('es-PE', { month: 'long', year: 'numeric' })
@@ -195,10 +199,7 @@ export function Finanzas() {
             <p className="muted">Sube tus boletas y Juntay llena las líneas. Revisa y guarda.</p>
           </div>
           {tab !== 'inversiones' ? (
-            <label className="fin-month">
-              <span className="small muted">Mes</span>
-              <Input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} />
-            </label>
+            <MonthPicker value={month} onChange={setMonth} />
           ) : null}
         </div>
 
@@ -274,6 +275,39 @@ export function Finanzas() {
           }}
         />
       ) : null}
+    </div>
+  )
+}
+
+/**
+ * El mes que se mira, siempre en español. El selector de mes del navegador sale en el idioma del
+ * navegador («December 2026») y no existe en todos; este es una lista con flechas para ir mes a mes.
+ */
+function MonthPicker({ value, onChange }: { value: string; onChange: (month: string) => void }) {
+  const options = useMemo(() => {
+    const now = thisMonth()
+    // Los últimos tres años y el mes elegido, aunque quede fuera de ese rango.
+    const list = new Set(Array.from({ length: 36 }, (_, i) => shift(now, -i)))
+    list.add(value)
+    return [...list].sort().reverse()
+  }, [value])
+  const label = (month: string) => monthName(month).replace(/^\p{L}/u, (c) => c.toUpperCase())
+  return (
+    <div className="fin-month">
+      <label className="small muted" htmlFor="fin-mes">
+        Mes
+      </label>
+      <div className="fin-month-row">
+        <IconButton icon="chevronDown" label="Mes anterior" className="fin-month-prev" onClick={() => onChange(shift(value, -1))} />
+        <Select id="fin-mes" value={value} onChange={(e) => onChange(e.target.value)}>
+          {options.map((month) => (
+            <option key={month} value={month}>
+              {label(month)}
+            </option>
+          ))}
+        </Select>
+        <IconButton icon="chevronDown" label="Mes siguiente" className="fin-month-next" onClick={() => onChange(shift(value, 1))} />
+      </div>
     </div>
   )
 }
