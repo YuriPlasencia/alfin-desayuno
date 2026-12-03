@@ -391,6 +391,26 @@ export interface InboxPhoto {
 }
 
 /** Un correo reenviado a la dirección privada de la persona, a la espera de ir a Mis finanzas. */
+/**
+ * La lectura de un lote de correos adjuntos. total: los que trajo; done: los ya vistos. De esos:
+ * added (anotados), merged (ese pago ya estaba), none (no eran un pago), repeated (ya se habían
+ * leído), old (de más de 2 meses), over (pasaron el tope), failed (no se pudieron leer).
+ */
+export interface MailBundle {
+  total: number
+  done: number
+  added: number
+  merged: number
+  none: number
+  failed: number
+  repeated: number
+  old: number
+  over: number
+  finished: boolean
+  /** Se quedó a medias (el servidor se reinició): reenviarlo sigue donde se quedó. */
+  stalled: boolean
+}
+
 export interface InboxMail {
   id: number
   sender: string
@@ -398,7 +418,9 @@ export interface InboxMail {
   /** Si es el correo con el que Gmail pide confirmar el reenvío: su código y la cuenta que lo pidió. */
   confirm: { code: string; account: string } | null
   /** Qué pasó al leerlo solo: se anotó, ese pago ya estaba anotado, no era un pago, o '' si espera a la persona. */
-  auto: '' | 'anotado' | 'unido' | 'sin pago'
+  auto: '' | 'anotado' | 'unido' | 'sin pago' | 'lote'
+  /** Si trajo varios correos adjuntos (la importación de los últimos 2 meses): cómo va su lectura. */
+  bundle: MailBundle | null
   /** El movimiento de Mis finanzas en que quedó (null si no hay o ya se borró). */
   entry: { id: number; kind: FinKind; date: string; amount: number; merchant: string; account: string } | null
   /** Las primeras palabras del correo. */

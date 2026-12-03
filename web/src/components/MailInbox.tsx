@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { correo } from '../api'
 import { soles } from '../lib/format'
-import { openEntryInFinanzas, sendInboxMailToFinanzas } from '../lib/shared'
-import type { InboxMail } from '../types'
+import { IMPORT_EVENT, openEntryInFinanzas, openMailImport, sendInboxMailToFinanzas, takeMailImport } from '../lib/shared'
+import type { InboxMail, MailBundle } from '../types'
 import { Button, Icon, Modal } from './ui'
 
 const when = (iso: string) => new Date(iso).toLocaleString('es-PE', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
@@ -109,6 +109,127 @@ function ForwardGuide({ confirm }: { confirm: InboxMail['confirm'] }) {
   )
 }
 
+// Lo que se busca en Gmail para encontrar los avisos de pagos de los últimos 2 meses.
+const GMAIL_SEARCH =
+  'newer_than:2m -category:promotions (yape OR plin OR consumo OR "constancia de pago" OR "pago realizado" OR "pago exitoso" OR transferencia OR "operación realizada" OR "operación exitosa")'
+
+/**
+ * Cómo traer de una vez los avisos de los últimos 2 meses: se buscan en el correo, se seleccionan
+ * y se reenvían juntos como adjuntos a la dirección de Juntay. Cada uno se lee y se anota aparte.
+ */
+function ImportGuide({ address }: { address: string }) {
+  const [provider, setProvider] = useState<Provider>('gmail')
+  return (
+    <>
+      <p>
+        Reenvía de una vez los avisos de pagos de los últimos 2 meses y Juntay anota cada uno en tus finanzas. Se hace desde una computadora. Si un aviso ya estaba anotado, no se
+        anota dos veces; los de hace más de 2 meses no se leen.
+      </p>
+      <div className="segmented" role="tablist" aria-label="Tu correo">
+        {PROVIDERS.map((item) => (
+          <button key={item.id} role="tab" aria-selected={provider === item.id} className={provider === item.id ? 'is-active' : ''} onClick={() => setProvider(item.id)}>
+            {item.label}
+          </button>
+        ))}
+      </div>
+      {provider === 'gmail' ? (
+        <ol className="steps-list mail-steps">
+          <li>
+            Abre <Outside href={`https://mail.google.com/mail/u/0/#search/${encodeURIComponent(GMAIL_SEARCH)}`}>esta búsqueda en Gmail</Outside>, o copia el texto y pégalo en el
+            buscador de Gmail:
+            <CopyBox value={GMAIL_SEARCH} label="Búsqueda para Gmail" />
+          </li>
+          <li>Marca la casilla de arriba de la lista para elegir todos. Quita los que no sean pagos, si ves alguno.</li>
+          <li>Toca los tres puntos (Más) y elige «Reenviar como archivo adjunto».</li>
+          <li>
+            En «Para» pega tu dirección de Juntay y envía. Si tienes más de una página de avisos, repite con la siguiente.
+            <CopyBox value={address} label="Tu dirección de Juntay" />
+          </li>
+        </ol>
+      ) : (
+        <ol className="steps-list mail-steps">
+          <li>
+            Abre <Outside href="https://outlook.live.com/mail/0/">Outlook</Outside> en el navegador y busca los avisos: escribe «Yape», «Plin» o el nombre de tu banco.
+          </li>
+          <li>Con Filtros, elige las fechas de los últimos 2 meses.</li>
+          <li>Selecciona los avisos (con Ctrl o Mayúsculas) y toca «Reenviar»: Outlook los pone como datos adjuntos.</li>
+          <li>
+            En «Para» pega tu dirección de Juntay y envía. Repite con cada banco o app.
+            <CopyBox value={address} label="Tu dirección de Juntay" />
+          </li>
+        </ol>
+      )}
+      <p>Llega aquí como una importación y se lee en unos minutos. Después revisa en tus finanzas los movimientos que dicen «Sin revisar».</p>
+    </>
+  )
+}
+
+/** Cómo va la lectura de un lote, en una línea. */
+function bundleLine(bundle: MailBundle) {
+  const read = bundle.added + bundle.merged
+  if (bundle.stalled) return `Se interrumpió en ${bundle.done} de ${bundle.total}. Reenvíalo y sigue donde se quedó.`
+  if (!bundle.finished) return `Leyendo ${bundle.done} de ${bundle.total}…`
+  return read ? `${read} ${read === 1 ? 'pago anotado' : 'pagos anotados'} de ${bundle.total} ${bundle.total === 1 ? 'correo' : 'correos'}` : `Sin pagos nuevos en ${bundle.total} correos`
+}
+
+/**
+ * La invitación que aparece una vez, al entrar: traer los pagos de los últimos 2 meses y dejar la
+ * regla para los que lleguen. Nada se lee sin que la persona reenvíe sus correos: el «sí» solo abre
+ * la guía. No aparece si el servidor no recibe correos o no los lee solo.
+ */
+export function MailWelcome() {
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    let alive = true
+    correo
+      .list()
+      .then((result) => {
+        if (alive && result.enabled && result.welcome) setOpen(true)
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  const answer = async (value: 'si' | 'no') => {
+    setBusy(true)
+    await correo.welcome(value).catch(() => {})
+    setOpen(false)
+    setBusy(false)
+    if (value === 'si') openMailImport()
+  }
+
+  if (!open) return null
+  return (
+    <Modal open onClose={() => void answer('no')} title="Tus pagos, anotados solos" description="Con los correos de tu banco, Yape o Plin">
+      <div className="mail-welcome">
+        <ol className="steps-list mail-steps">
+          <li>
+            <strong>Los últimos 2 meses.</strong> Reenvías de una vez los avisos de pagos de tu correo y Juntay anota cada uno en tus finanzas.
+          </li>
+          <li>
+            <strong>De aquí en adelante.</strong> Creas una regla en tu correo y cada aviso nuevo llega y se anota solo. Tú solo confirmas que esté bien.
+          </li>
+        </ol>
+        <p className="small muted">
+          Juntay no entra a tu buzón: solo lee los correos que tú le reenvías, y solo para anotar tus pagos. Lo dejas cuando quieras quitando la regla en tu correo. Necesitas una
+          computadora, unos 5 minutos.
+        </p>
+        <div className="btn-group">
+          <Button icon="mail" disabled={busy} onClick={() => void answer('si')}>
+            Sí, empezar
+          </Button>
+          <Button variant="ghost" disabled={busy} onClick={() => void answer('no')}>
+            Ahora no
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
 /**
  * Correos de pagos: la persona reenvía a su dirección privada el aviso de su banco, la constancia
  * de Yape o Plin o el recibo de un delivery, y desde aquí lo lleva a Mis finanzas. Juntay no entra
@@ -120,10 +241,13 @@ export function MailInbox() {
   const [shown, setShown] = useState(false)
   const [loading, setLoading] = useState(false)
   const [guideOpen, setGuideOpen] = useState(false)
+  const [importOpen, setImportOpen] = useState(false)
+  const sectionRef = useRef<HTMLElement>(null)
   const [renewing, setRenewing] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [open, setOpen] = useState<InboxMail | null>(null)
+  // El correo abierto, por su id: así sigue al día mientras la lista se actualiza (una importación que se lee).
+  const [openId, setOpenId] = useState<number | null>(null)
 
   const load = useCallback(() => {
     setLoading(true)
@@ -139,6 +263,27 @@ export function MailInbox() {
     void load()
   }, [load])
 
+  // Viene de la bienvenida: se abre la guía para traer los últimos 2 meses.
+  useEffect(() => {
+    const openImport = () => {
+      if (!takeMailImport()) return
+      setShown(true)
+      setImportOpen(true)
+      window.setTimeout(() => sectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 200)
+    }
+    openImport()
+    window.addEventListener(IMPORT_EVENT, openImport)
+    return () => window.removeEventListener(IMPORT_EVENT, openImport)
+  }, [box !== null])
+
+  // Mientras se lee una importación, la lista se actualiza sola.
+  const reading = Boolean(box?.mails.some((mail) => mail.bundle && !mail.bundle.finished && !mail.bundle.stalled))
+  useEffect(() => {
+    if (!reading) return
+    const timer = window.setInterval(() => void load(), 5000)
+    return () => window.clearInterval(timer)
+  }, [reading, load])
+
   // El código de Gmail más reciente; cuando llega, la guía se abre sola en su paso.
   const confirm = box?.mails.find((mail) => mail.confirm)?.confirm ?? null
   const confirmCode = confirm?.code
@@ -147,11 +292,12 @@ export function MailInbox() {
   }, [confirmCode])
 
   if (!box) return null
+  const open = box.mails.find((mail) => mail.id === openId) ?? null
 
   // El correo con el código de Gmail no es un pago: no cuenta entre los que faltan revisar.
   const payments = box.mails.filter((mail) => !mail.confirm)
-  // Por revisar: los que no se anotaron solos ni se descartaron por no traer un pago.
-  const pending = payments.filter((mail) => !mail.finanzas_at && mail.auto !== 'sin pago').length
+  // Por revisar: los que no se anotaron solos ni se descartaron por no traer un pago (una importación se lee sola).
+  const pending = payments.filter((mail) => !mail.finanzas_at && mail.auto !== 'sin pago' && mail.auto !== 'lote').length
   const total = box.mails.length
   const onlyCode = Boolean(confirm) && !payments.length
   const hint = !total ? 'Reenvía los de tu banco, Yape o delivery' : onlyCode ? 'Llegó el código de Gmail' : pending ? `${pending} por revisar` : total === 1 ? '1 correo guardado' : `${total} correos guardados`
@@ -171,7 +317,7 @@ export function MailInbox() {
   }
 
   return (
-    <section className="mail-inbox" aria-label="Correos de pagos">
+    <section className="mail-inbox" aria-label="Correos de pagos" ref={sectionRef}>
       <button className={`shot-tile ${shown ? 'is-open' : ''}`} onClick={() => setShown((current) => !current)} aria-expanded={shown} aria-controls="correos-lista">
         <span className="shot-tile-icon">
           <Icon name="mail" size={22} />
@@ -195,6 +341,12 @@ export function MailInbox() {
               <p className="gate-error" role="alert">
                 {error}
               </p>
+            ) : null}
+            {box.auto ? (
+              <details className="mail-help small" open={importOpen} onToggle={(event) => setImportOpen(event.currentTarget.open)}>
+                <summary>Traer los pagos de los últimos 2 meses</summary>
+                <ImportGuide address={box.address} />
+              </details>
             ) : null}
             <details className="mail-help small" open={guideOpen} onToggle={(event) => setGuideOpen(event.currentTarget.open)}>
               <summary>Que lleguen solos, sin reenviar cada uno</summary>
@@ -242,15 +394,27 @@ export function MailInbox() {
             <ul className="mail-list">
               {box.mails.map((mail) => (
                 <li key={mail.id}>
-                  <button className="mail-row" onClick={() => setOpen(mail)}>
+                  <button className="mail-row" onClick={() => setOpenId(mail.id)}>
                     <span className="mail-row-text">
-                      <strong>{mail.subject || 'Sin asunto'}</strong>
+                      <strong>{mail.bundle ? `Importación de ${mail.bundle.total} ${mail.bundle.total === 1 ? 'correo' : 'correos'}` : mail.subject || 'Sin asunto'}</strong>
                       <span className="small muted">
                         {mail.sender} · {when(mail.created_at)}
                       </span>
-                      {mail.preview ? <span className="small muted">{mail.preview}</span> : null}
+                      {mail.bundle ? (
+                        <span className="small muted">{bundleLine(mail.bundle)}</span>
+                      ) : mail.preview ? (
+                        <span className="small muted">{mail.preview}</span>
+                      ) : null}
                     </span>
-                    {mail.confirm ? (
+                    {mail.bundle ? (
+                      mail.bundle.stalled ? (
+                        <span className="badge tone-warning">Interrumpida</span>
+                      ) : mail.bundle.finished ? (
+                        <span className="badge tone-success">Importada</span>
+                      ) : (
+                        <span className="badge tone-info">Leyendo…</span>
+                      )
+                    ) : mail.confirm ? (
                       <span className="badge tone-brand-soft">Código de Gmail</span>
                     ) : mail.auto === 'anotado' ? (
                       <span className="badge tone-success">Anotado solo</span>
@@ -273,14 +437,50 @@ export function MailInbox() {
       {open ? (
         <MailActions
           mail={open}
-          onClose={() => setOpen(null)}
+          onClose={() => setOpenId(null)}
           onRemoved={() => {
             setBox((current) => (current ? { ...current, mails: current.mails.filter((mail) => mail.id !== open.id) } : current))
-            setOpen(null)
+            setOpenId(null)
           }}
         />
       ) : null}
     </section>
+  )
+}
+
+/** Qué pasó con cada correo de una importación. */
+function BundleSummary({ bundle }: { bundle: MailBundle }) {
+  // [cuántos, si es uno, si son varios]
+  const rows: [number, string, string][] = [
+    [bundle.added, 'pago anotado, por revisar en tus finanzas', 'pagos anotados, por revisar en tus finanzas'],
+    [bundle.merged, 'ya estaba anotado (se unió a su movimiento)', 'ya estaban anotados (se unieron a su movimiento)'],
+    [bundle.none, 'no era un pago', 'no eran un pago'],
+    [bundle.repeated, 'ya se había leído antes', 'ya se habían leído antes'],
+    [bundle.old, 'es de hace más de 2 meses: no se leyó', 'son de hace más de 2 meses: no se leyeron'],
+    [bundle.over, 'pasó el tope de lectura: reenvíalo mañana', 'pasaron el tope de lectura: reenvíalos mañana'],
+    [bundle.failed, 'no se pudo leer: reenvíalo para intentarlo otra vez', 'no se pudieron leer: reenvíalos para intentarlo otra vez'],
+  ]
+  return (
+    <div className="mail-confirm">
+      <p className="small">
+        <strong>{bundleLine(bundle)}</strong>
+      </p>
+      {!bundle.finished && !bundle.stalled ? (
+        <div className="mail-progress" role="progressbar" aria-valuemin={0} aria-valuemax={bundle.total} aria-valuenow={bundle.done}>
+          <span style={{ width: `${bundle.total ? Math.round((bundle.done / bundle.total) * 100) : 0}%` }} />
+        </div>
+      ) : null}
+      <ul className="mail-bundle small">
+        {rows
+          .filter(([count]) => count > 0)
+          .map(([count, one, many]) => (
+            <li key={many}>
+              <strong>{count}</strong> {count === 1 ? one : many}
+            </li>
+          ))}
+      </ul>
+      <p className="small muted">Juntay no guarda el texto de estos correos: solo los movimientos que anotó.</p>
+    </div>
   )
 }
 
@@ -290,7 +490,10 @@ function MailActions({ mail, onClose, onRemoved }: { mail: InboxMail; onClose: (
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  const bundle = mail.bundle
   useEffect(() => {
+    // Una importación no guarda el texto de sus correos: se muestra su resumen.
+    if (bundle) return
     let alive = true
     correo
       .get(mail.id)
@@ -303,7 +506,7 @@ function MailActions({ mail, onClose, onRemoved }: { mail: InboxMail; onClose: (
     return () => {
       alive = false
     }
-  }, [mail.id])
+  }, [mail.id, Boolean(bundle)])
 
   const remove = async () => {
     setBusy(true)
@@ -326,7 +529,7 @@ function MailActions({ mail, onClose, onRemoved }: { mail: InboxMail; onClose: (
   const entry = mail.entry
 
   return (
-    <Modal open onClose={onClose} title={mail.subject || 'Sin asunto'} description={`De ${mail.sender} · ${when(mail.created_at)}`}>
+    <Modal open onClose={onClose} title={bundle ? `Importación de ${bundle.total} ${bundle.total === 1 ? 'correo' : 'correos'}` : mail.subject || 'Sin asunto'} description={`De ${mail.sender} · ${when(mail.created_at)}`}>
       <div className="photo-actions">
         {mail.confirm ? (
           <div className="mail-confirm">
@@ -357,8 +560,10 @@ function MailActions({ mail, onClose, onRemoved }: { mail: InboxMail; onClose: (
             </p>
           </div>
         ) : null}
-        {/* El correo se muestra como texto, nunca como HTML: es contenido que viene de fuera. */}
-        {body === null && !error ? (
+        {bundle ? (
+          <BundleSummary bundle={bundle} />
+        ) : /* El correo se muestra como texto, nunca como HTML: es contenido que viene de fuera. */
+        body === null && !error ? (
           <div className="splash-inline">
             <span className="spinner" />
           </div>
@@ -385,7 +590,11 @@ function MailActions({ mail, onClose, onRemoved }: { mail: InboxMail; onClose: (
           </div>
         ) : (
           <>
-            {mail.confirm ? null : entry ? (
+            {bundle ? (
+              <Button icon="wallet" disabled={busy} onClick={() => (window.location.href = '/finanzas#/gastos')}>
+                Ver mis finanzas
+              </Button>
+            ) : mail.confirm ? null : entry ? (
               // Ya tiene su movimiento: se abre ese, en vez de anotarlo otra vez.
               <Button icon="wallet" disabled={busy} onClick={() => openEntryInFinanzas(entry)}>
                 Ver en mis finanzas

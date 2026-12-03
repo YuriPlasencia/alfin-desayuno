@@ -116,6 +116,31 @@ export function takeInboxMailForFinanzas(): number | null {
 const ENTRY_KEY = 'juntay.movimientoParaRevisar'
 
 /** Abre en Mis finanzas un movimiento ya guardado (el que anotó un correo), en su mes y su pestaña. */
+const IMPORT_KEY = 'juntay.importarCorreos'
+export const IMPORT_EVENT = 'juntay:importar-correos'
+
+/** Abre Mis finanzas con la guía para traer los pagos de los últimos 2 meses ya abierta. */
+export function openMailImport() {
+  try {
+    sessionStorage.setItem(IMPORT_KEY, '1')
+  } catch {
+    /* sin almacenamiento: igual se abre Mis finanzas */
+  }
+  if (window.location.hash === '#/finanzas/mias') window.dispatchEvent(new Event(IMPORT_EVENT))
+  else window.location.hash = '#/finanzas/mias'
+}
+
+/** ¿Hay que abrir esa guía? Se entrega una sola vez. */
+export function takeMailImport(): boolean {
+  try {
+    const asked = sessionStorage.getItem(IMPORT_KEY) === '1'
+    sessionStorage.removeItem(IMPORT_KEY)
+    return asked
+  } catch {
+    return false
+  }
+}
+
 export function openEntryInFinanzas(entry: { id: number; kind: string; date: string }) {
   try {
     sessionStorage.setItem(ENTRY_KEY, JSON.stringify({ id: entry.id, month: entry.date.slice(0, 7) }))

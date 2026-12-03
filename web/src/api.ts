@@ -181,7 +181,11 @@ export const fotos = {
 export const correo = {
   /** enabled: false si el servidor no tiene configurada la recepción de correos. */
   /** auto: los correos se leen y se anotan solos al llegar. */
-  list: () => request<{ enabled: boolean; auto: boolean; address: string; mails: InboxMail[]; max: number }>('/api/correo'),
+  /** welcome: todavía no respondió la invitación a traer sus pagos de los últimos 2 meses. */
+  list: () =>
+    request<{ enabled: boolean; auto: boolean; address: string; mails: InboxMail[]; max: number; welcome?: boolean; welcome_answer?: '' | 'si' | 'no' }>('/api/correo'),
+  /** La respuesta a esa invitación. */
+  welcome: (answer: 'si' | 'no') => request<{ ok: boolean }>('/api/correo/bienvenida', json({ answer })),
   get: (id: number) => request<{ mail: InboxMail & { body: string; doc_name: string } }>(`/api/correo/${id}`),
   /** Dirección del PDF adjunto, para descargarlo. */
   document: (id: number) => `/api/correo/${id}/documento`,

@@ -6924,6 +6924,43 @@ select {
   font-size: 14px;
 }
 
+/* Una importación de varios correos: la barra de avance y qué pasó con cada uno. */
+.mail-progress {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--board);
+  overflow: hidden;
+}
+
+.mail-progress span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--blue);
+  transition: width 0.4s ease;
+}
+
+.mail-bundle {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+}
+
+.mail-bundle strong {
+  font-variant-numeric: tabular-nums;
+}
+
+/* La bienvenida que invita a traer los pagos del correo. */
+.mail-welcome {
+  display: grid;
+  gap: 14px;
+}
+
+.mail-welcome p {
+  margin: 0;
+}
+
 .mail-renew {
   display: grid;
   gap: 8px;

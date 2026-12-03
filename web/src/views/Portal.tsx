@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { platform } from '../api'
 import { Brand } from '../components/brand'
 import { COMMERCIAL_HREF, COMMERCIAL_LABEL, DataPermission } from '../components/DataPermission'
-import { MailInbox } from '../components/MailInbox'
+import { MailInbox, MailWelcome } from '../components/MailInbox'
 import { PhotoInbox } from '../components/PhotoInbox'
 import { Avatar, Button, Field, Icon, Input, Modal, type IconName } from '../components/ui'
 import { daysUntil, formatLongDate } from '../lib/format'
@@ -807,6 +807,8 @@ export function Portal() {
         </footer>
       ) : null}
       {permissions ? <DataPermission onClose={() => setPermissions(false)} /> : null}
+      {/* Una vez, al entrar: la invitación a traer los pagos de los últimos 2 meses desde el correo. */}
+      {state?.user && !sharedPhoto && !needLogin ? <MailWelcome /> : null}
       {creating ? <CreateEvent onClose={() => setCreating(false)} /> : null}
       {joining ? <JoinEvent onClose={() => setJoining(false)} /> : null}
     </div>

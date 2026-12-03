@@ -1,4 +1,5 @@
 import crypto from 'node:crypto'
+import PostalMime from 'postal-mime'
 import { AI_ENABLED } from './ai.js'
 import { nowIso } from './db.js'
 import { saveInboxPhoto } from './fotos.js'
@@ -27,6 +28,13 @@ export const MAIL_INBOX = Boolean(DOMAIN && WEBHOOK_SECRET && API_KEY)
 
 const MAX_MAILS = 60 // por persona, para que la lista no crezca sin fin
 const MAX_AUTO_DAY = 40 // correos que se leen solos por persona en un día; el resto espera en la lista
+// Lotes: varios avisos reenviados juntos como adjuntos (la importación de los últimos 2 meses).
+const MAX_RAW_BYTES = 30_000_000 // un reenvío de Gmail llega hasta 25 MB
+const MAX_BUNDLE = 300 // avisos que se toman de un lote
+const MAX_BUNDLE_DAY = 400 // avisos de lotes que se leen por persona en un día (cada uno es una lectura de Claude)
+const BUNDLE_DAYS = 70 // solo los últimos 2 meses (con margen): lo más antiguo no se lee
+const BUNDLE_WORKERS = 3 // lecturas a la vez
+const STALLED_MS = 15 * 60_000 // un lote que no avanza en este tiempo se interrumpió (p. ej. el servidor se reinició)
 const MAX_BODY = 20_000 // caracteres del texto que se guardan
 const MAX_MAIL_PHOTOS = 3 // imágenes adjuntas que pasan a Mis fotos
 const MAX_PHOTO_BYTES = 2_900_000 // lo que acepta la bandeja de fotos
@@ -55,14 +63,38 @@ pdb.exec(`
   );
   CREATE INDEX IF NOT EXISTS inbox_mails_user ON inbox_mails (user_id, id);
 `)
-for (const [column, definition] of [
-  // auto: qué pasó al leerlo solo: 'anotado', 'unido' (ese pago ya estaba), 'sin pago' o '' (espera a la persona).
+function addColumns(table, columns) {
+  for (const [column, definition] of columns) {
+    if (!pdb.prepare(`PRAGMA table_info(${table})`).all().some((col) => col.name === column)) pdb.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition};`)
+  }
+}
+addColumns('inbox_mails', [
+  // auto: qué pasó al leerlo solo: 'anotado', 'unido' (ese pago ya estaba), 'sin pago', 'lote' (traía
+  // varios correos adjuntos, ver bundle) o '' (espera a la persona).
   ['auto', "TEXT NOT NULL DEFAULT ''"],
   // entry_id: el movimiento de Mis finanzas en que quedó.
   ['entry_id', 'INTEGER'],
-]) {
-  if (!pdb.prepare('PRAGMA table_info(inbox_mails)').all().some((col) => col.name === column)) pdb.exec(`ALTER TABLE inbox_mails ADD COLUMN ${column} ${definition};`)
-}
+  // message_key: el Message-ID del aviso, para no anotarlo dos veces si también llega en un lote.
+  ['message_key', "TEXT NOT NULL DEFAULT ''"],
+  // bundle: el avance de un lote de correos adjuntos (JSON, ver processBundle); '' si es un correo suelto.
+  ['bundle', "TEXT NOT NULL DEFAULT ''"],
+])
+addColumns('mail_boxes', [
+  // La bienvenida que invita a traer los pagos de los últimos 2 meses: cuándo se respondió y qué ('si' o 'no').
+  ['welcomed_at', "TEXT NOT NULL DEFAULT ''"],
+  ['welcome_answer', "TEXT NOT NULL DEFAULT ''"],
+])
+pdb.exec(`
+  -- Avisos ya leídos, por su Message-ID: reenviar otra vez el mismo lote no anota nada dos veces.
+  -- via: 'correo' (llegó suelto) o 'lote' (adjunto en un reenvío de varios).
+  CREATE TABLE IF NOT EXISTS mail_seen (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    message_key TEXT NOT NULL,
+    via TEXT NOT NULL DEFAULT 'correo',
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, message_key)
+  );
+`)
 
 // ---------- la dirección de cada persona ----------
 
@@ -172,6 +204,55 @@ async function download(url, maxBytes) {
   }
 }
 
+// ---------- lotes: varios avisos reenviados juntos como adjuntos ----------
+
+/** La clave de un aviso: su Message-ID o, si no trae, una huella de remitente, asunto, fecha y texto. */
+export function messageKey({ messageId, sender, subject, date, body }) {
+  const id = String(messageId || '').trim().toLowerCase().replace(/^<|>$/g, '')
+  if (id) return `id:${id.slice(0, 300)}`
+  return `h:${crypto.createHash('sha256').update(`${sender}\n${subject}\n${date}\n${String(body).slice(0, 500)}`).digest('hex')}`
+}
+
+const oneLine = (value, max) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, max)
+const senderOf = (from) => (from?.address ? (from.name ? `${from.name} <${from.address}>` : from.address) : oneLine(from?.name, 200))
+
+/**
+ * Los avisos que trae un reenvío de varios correos a la vez (Gmail y Outlook los mandan como
+ * adjuntos message/rfc822). Se lee el correo original completo que guarda Resend, porque su lista
+ * de adjuntos no dice si incluye estos. null si no es un lote; si lo es, cada aviso con su
+ * remitente, asunto, fecha y texto. Solo se guarda en memoria: el texto de un lote no va a la base.
+ */
+export async function bundleOf(mail) {
+  if (!mail?.raw?.download_url) return null
+  const raw = await download(mail.raw.download_url, MAX_RAW_BYTES)
+  if (!raw) return null
+  let parsed
+  try {
+    parsed = await PostalMime.parse(raw, { forceRfc822Attachments: true, maxPartCount: 5000 })
+  } catch {
+    return null
+  }
+  const parts = parsed.attachments.filter((part) => part.mimeType === 'message/rfc822' || /\.eml$/i.test(String(part.filename || '')))
+  if (!parts.length) return null
+  const items = []
+  for (const part of parts.slice(0, MAX_BUNDLE)) {
+    try {
+      const inner = await PostalMime.parse(part.content, { maxRfc822NestingDepth: 0 })
+      const date = Date.parse(inner.date || '')
+      const item = {
+        sender: senderOf(inner.from),
+        subject: oneLine(inner.subject, 200),
+        date: Number.isFinite(date) ? new Date(date).toISOString() : '',
+        body: (String(inner.text || '').trim() || htmlToText(inner.html)).slice(0, MAX_BODY),
+      }
+      items.push({ ...item, key: messageKey({ ...item, messageId: inner.messageId }) })
+    } catch {
+      items.push(null) // no se pudo abrir: cuenta como fallido
+    }
+  }
+  return { items, extra: Math.max(0, parts.length - MAX_BUNDLE) }
+}
+
 const IMAGE = /^image\/(?:jpeg|png|webp)$/
 const mimeOf = (file) => String(file?.content_type || '').toLowerCase().split(';')[0].trim().replace('image/jpg', 'image/jpeg')
 
@@ -197,6 +278,24 @@ async function receive(data) {
   const body = (String(mail.text || '').trim() || htmlToText(mail.html)).slice(0, MAX_BODY)
   const sender = String(mail.headers?.from || mail.from || data.from || '').replace(/\s+/g, ' ').trim().slice(0, 200)
   const subject = String(mail.subject || data.subject || '').replace(/\s+/g, ' ').trim().slice(0, 200)
+  const key = messageKey({ messageId: mail.message_id, sender, subject, date: mail.created_at || '', body })
+
+  // Varios avisos adjuntos en un solo correo: se guarda el correo con el avance del lote y cada
+  // aviso se lee aparte (processBundle). Sus adjuntos no pasan a Mis fotos.
+  const bundle = await bundleOf(mail).catch(() => null)
+  if (bundle) {
+    const stats = JSON.stringify({ ...emptyStats(bundle.items.length + bundle.extra), over: bundle.extra })
+    try {
+      const id = Number(
+        pdb
+          .prepare("INSERT INTO inbox_mails (user_id, resend_id, sender, subject, body, auto, bundle, created_at) VALUES (?, ?, ?, ?, ?, 'lote', ?, ?)")
+          .run(userId, resendId, sender, subject, body, stats, nowIso()).lastInsertRowid,
+      )
+      return { note: `lote de ${bundle.items.length + bundle.extra} correos`, id, items: bundle.items }
+    } catch {
+      return { note: 'repetido' }
+    }
+  }
 
   // Todo lo que hay que bajar se baja antes de escribir en la base.
   const listed = (mail.attachments || data.attachments || []).length
@@ -221,8 +320,8 @@ async function receive(data) {
   try {
     id = Number(
       pdb
-        .prepare('INSERT INTO inbox_mails (user_id, resend_id, sender, subject, body, doc_name, doc_data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(userId, resendId, sender, subject, body, pdf?.name || '', pdf?.data || '', nowIso()).lastInsertRowid,
+        .prepare('INSERT INTO inbox_mails (user_id, resend_id, sender, subject, body, doc_name, doc_data, message_key, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(userId, resendId, sender, subject, body, pdf?.name || '', pdf?.data || '', key, nowIso()).lastInsertRowid,
     )
   } catch {
     return { note: 'repetido' }
@@ -264,7 +363,76 @@ async function annotate(id, onMail) {
   pdb
     .prepare('UPDATE inbox_mails SET auto = ?, entry_id = ?, finanzas_at = CASE WHEN ? THEN ? ELSE finanzas_at END WHERE id = ?')
     .run(state, entryId, inFinanzas ? 1 : 0, nowIso(), row.id)
+  // Si después llega en un lote (la importación de los últimos 2 meses), no se vuelve a anotar.
+  if (row.message_key) pdb.prepare("INSERT OR IGNORE INTO mail_seen (user_id, message_key, via, created_at) VALUES (?, ?, 'correo', ?)").run(row.user_id, row.message_key, nowIso())
   return state
+}
+
+/** Sin la lectura con Claude, un lote no se puede leer: queda cerrado con todos sus avisos sin anotar. */
+function finishUnread(id) {
+  const row = pdb.prepare('SELECT bundle FROM inbox_mails WHERE id = ?').get(id)
+  const stats = { ...emptyStats(0), ...JSON.parse(row?.bundle || '{}') }
+  pdb.prepare('UPDATE inbox_mails SET bundle = ? WHERE id = ?').run(JSON.stringify({ ...stats, done: stats.total, failed: stats.total - stats.over, finished: true, updated_at: nowIso() }), id)
+  return 'lote sin lectura'
+}
+
+const emptyStats = (total) => ({ total, done: 0, added: 0, merged: 0, none: 0, failed: 0, repeated: 0, old: 0, over: 0, finished: false, updated_at: nowIso() })
+
+/**
+ * Lee uno por uno los avisos de un lote y anota cada pago en Mis finanzas (onMail es registerMail).
+ * Se saltan los que ya se leyeron antes (por su Message-ID), los de más de 2 meses y los que pasen
+ * el tope del día. El avance se guarda en el correo del lote para mostrarlo en la lista.
+ */
+async function processBundle(id, items, onMail) {
+  const row = pdb.prepare('SELECT * FROM inbox_mails WHERE id = ?').get(id)
+  const user = row && pdb.prepare('SELECT id, name, email FROM users WHERE id = ?').get(row.user_id)
+  if (!user) return 'sin cuenta'
+  const stats = { ...emptyStats(0), ...JSON.parse(row.bundle || '{}') }
+  const save = () => {
+    stats.updated_at = nowIso()
+    pdb.prepare('UPDATE inbox_mails SET bundle = ? WHERE id = ?').run(JSON.stringify(stats), id)
+  }
+  const since = new Date(Date.now() - 86_400_000).toISOString()
+  let quota = MAX_BUNDLE_DAY - pdb.prepare("SELECT COUNT(*) AS n FROM mail_seen WHERE user_id = ? AND via = 'lote' AND created_at >= ?").get(user.id, since).n
+  const cutoff = Date.now() - BUNDLE_DAYS * 86_400_000
+  const taken = new Set()
+  const queue = [...items]
+
+  // Ya llegó suelto (la regla de reenvío manda el aviso tal cual): sirve para los que se guardaron
+  // antes de que existiera mail_seen, sin su Message-ID.
+  const arrivedAlone = (item) =>
+    item.body.trim() && pdb.prepare("SELECT 1 FROM inbox_mails WHERE user_id = ? AND bundle = '' AND subject = ? AND body = ?").get(user.id, item.subject, item.body)
+  const one = async (item) => {
+    if (!item) return void (stats.failed += 1)
+    if (taken.has(item.key) || pdb.prepare('SELECT 1 FROM mail_seen WHERE user_id = ? AND message_key = ?').get(user.id, item.key) || arrivedAlone(item)) return void (stats.repeated += 1)
+    taken.add(item.key)
+    if (item.date && Date.parse(item.date) < cutoff) return void (stats.old += 1)
+    if (quota <= 0) return void (stats.over += 1)
+    quota -= 1
+    const { state } = await onMail(user, { id, sender: item.sender, subject: item.subject, body: item.body, created_at: item.date || row.created_at }).catch(() => ({ state: '' }))
+    if (state === 'anotado') stats.added += 1
+    else if (state === 'unido') stats.merged += 1
+    else if (state === 'sin pago') stats.none += 1
+    else stats.failed += 1
+    // Solo lo que se pudo leer queda como visto: si Claude falló, reenviar el lote lo intenta de nuevo.
+    if (state) pdb.prepare("INSERT OR IGNORE INTO mail_seen (user_id, message_key, via, created_at) VALUES (?, ?, 'lote', ?)").run(user.id, item.key, nowIso())
+  }
+  const worker = async () => {
+    while (queue.length) {
+      await one(queue.shift())
+      stats.done += 1
+      save()
+    }
+  }
+  try {
+    await Promise.all(Array.from({ length: BUNDLE_WORKERS }, worker))
+  } finally {
+    stats.done = stats.total // incluye los que no se tomaron por pasar el tope del lote
+    stats.finished = true
+    save()
+    pdb.prepare('UPDATE inbox_mails SET finanzas_at = ? WHERE id = ?').run(nowIso(), id)
+  }
+  return `lote: ${stats.added} anotados, ${stats.merged} unidos, ${stats.none} sin pago, ${stats.repeated} repetidos, ${stats.old} antiguos, ${stats.failed} fallidos, ${stats.over} sobre el tope`
 }
 
 // ---------- API ----------
@@ -302,12 +470,25 @@ const publicRow = (row) => ({
   finanzas_at: row.finanzas_at,
   has_doc: Boolean(row.doc_name),
   photos: row.photos,
+  bundle: bundleState(row.bundle),
 })
+
+/** El avance de un lote, para la lista; stalled: se quedó a medias (el servidor se reinició). */
+function bundleState(json) {
+  if (!json) return null
+  try {
+    const stats = JSON.parse(json)
+    const stalled = !stats.finished && Date.now() - Date.parse(stats.updated_at || 0) > STALLED_MS
+    return { ...stats, stalled }
+  } catch {
+    return null
+  }
+}
 
 // Cada correo con el movimiento en que quedó (la tabla fin_entries es de finanzas.js).
 const ENTRY = `e.kind AS entry_kind, e.date AS entry_date, e.amount AS entry_amount, e.merchant AS entry_merchant, e.account AS entry_account
   FROM inbox_mails m LEFT JOIN fin_entries e ON e.id = m.entry_id AND e.user_id = m.user_id`
-const LIST = `SELECT m.id, m.sender, m.subject, substr(m.body, 1, 400) AS body, m.doc_name, m.photos, m.created_at, m.finanzas_at, m.auto, m.entry_id, ${ENTRY}`
+const LIST = `SELECT m.id, m.sender, m.subject, substr(m.body, 1, 400) AS body, m.doc_name, m.photos, m.created_at, m.finanzas_at, m.auto, m.entry_id, m.bundle, ${ENTRY}`
 const ownMail = (userId, id) => pdb.prepare(`SELECT m.*, ${ENTRY} WHERE m.id = ? AND m.user_id = ?`).get(Number(id), userId)
 
 /** Un correo de la persona, para leerlo en Mis finanzas (null si no es suyo). */
@@ -325,12 +506,13 @@ export function mountCorreo(app, { requireUser, onMail }) {
     const event = req.body
     if (event?.type !== 'email.received' || !event.data?.email_id) return res.json({ ok: true })
     try {
-      const { note, id } = await receive(event.data)
+      const { note, id, items } = await receive(event.data)
       console.log(`[correo] ${note}`)
       res.json({ ok: true })
       // Ya guardado y con el aviso respondido, se lee solo: si esto falla, el correo sigue en la lista.
       if (id && onMail) {
-        annotate(id, onMail)
+        const reading = items ? (AI_ENABLED ? processBundle(id, items, onMail) : Promise.resolve(finishUnread(id))) : annotate(id, onMail)
+        reading
           .then((result) => console.log(`[correo] ${id}: ${result}`))
           .catch((err) => console.error('[correo] no se pudo anotar solo:', err?.message || err))
       }
@@ -346,7 +528,21 @@ export function mountCorreo(app, { requireUser, onMail }) {
     if (!MAIL_INBOX) return res.json({ enabled: false, auto: false, address: '', mails: [], max: MAX_MAILS })
     const rows = pdb.prepare(`${LIST} WHERE m.user_id = ? ORDER BY m.id DESC`).all(req.user.id)
     // auto: los correos se leen y se anotan solos al llegar (hace falta la lectura con Claude).
-    res.json({ enabled: true, auto: Boolean(onMail) && AI_ENABLED, address: addressOf(boxOf(req.user.id)), mails: rows.map(publicRow), max: MAX_MAILS })
+    const auto = Boolean(onMail) && AI_ENABLED
+    const address = addressOf(boxOf(req.user.id))
+    const box = pdb.prepare('SELECT welcomed_at, welcome_answer FROM mail_boxes WHERE user_id = ?').get(req.user.id)
+    // welcome: todavía no respondió la invitación a traer los pagos de los últimos 2 meses.
+    res.json({ enabled: true, auto, address, mails: rows.map(publicRow), max: MAX_MAILS, welcome: auto && !box?.welcomed_at, welcome_answer: box?.welcome_answer || '' })
+  })
+
+  // La respuesta a la bienvenida: 'si' (trae sus pagos y deja la regla de reenvío) o 'no' (ahora no).
+  // Solo se guarda que respondió: lo que de verdad autoriza la lectura es que la persona reenvíe sus correos.
+  app.post('/api/correo/bienvenida', requireUser, (req, res) => {
+    if (!MAIL_INBOX) return res.status(404).json({ error: 'La recepción de correos no está activa' })
+    const answer = req.body?.answer === 'si' ? 'si' : 'no'
+    boxOf(req.user.id)
+    pdb.prepare('UPDATE mail_boxes SET welcomed_at = ?, welcome_answer = ? WHERE user_id = ?').run(nowIso(), answer, req.user.id)
+    res.json({ ok: true, answer })
   })
 
   // Dirección nueva: la anterior deja de recibir (por si llegó a manos de alguien más).
