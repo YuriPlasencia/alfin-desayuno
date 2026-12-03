@@ -152,7 +152,10 @@ export const finanzas = {
   list: (month: string) => request<FinState>(`/api/finanzas?mes=${encodeURIComponent(month)}`),
   /** Varios meses a la vez, para el panel (desde y hasta en AAAA-MM, inclusive). */
   range: (from: string, to: string) => request<FinState>(`/api/finanzas?desde=${encodeURIComponent(from)}&hasta=${encodeURIComponent(to)}`),
-  create: (body: Partial<FinEntry> & { kind: FinKind; source?: string }) => request<{ id: number }>('/api/finanzas/entries', json(body)),
+  /** merged: ese pago ya estaba anotado por la otra vía (boleta o aviso del banco) y se unieron en uno. mail_id: el correo del que sale. */
+  create: (body: Partial<FinEntry> & { kind: FinKind; source?: string; mail_id?: number | null }) => request<{ id: number; merged: boolean }>('/api/finanzas/entries', json(body)),
+  /** Confirma los movimientos que se anotaron solos desde un correo. */
+  reviewed: (ids: number[]) => request<{ ok: boolean }>('/api/finanzas/revisados', json({ ids })),
   update: (id: number, body: Partial<FinEntry>) => request<{ ok: boolean }>(`/api/finanzas/entries/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   remove: (id: number) => request<{ ok: boolean }>(`/api/finanzas/entries/${id}`, { method: 'DELETE' }),
   doc: (id: number) => request<{ mime: string; data: string }>(`/api/finanzas/docs/${id}`),
@@ -177,11 +180,13 @@ export const fotos = {
 /** Correos por revisar: lo que la persona reenvía a su dirección privada (banco, Yape, delivery). */
 export const correo = {
   /** enabled: false si el servidor no tiene configurada la recepción de correos. */
-  list: () => request<{ enabled: boolean; address: string; mails: InboxMail[]; max: number }>('/api/correo'),
+  /** auto: los correos se leen y se anotan solos al llegar. */
+  list: () => request<{ enabled: boolean; auto: boolean; address: string; mails: InboxMail[]; max: number }>('/api/correo'),
   get: (id: number) => request<{ mail: InboxMail & { body: string; doc_name: string } }>(`/api/correo/${id}`),
   /** Dirección del PDF adjunto, para descargarlo. */
   document: (id: number) => `/api/correo/${id}/documento`,
-  mark: (id: number) => request<{ mail: InboxMail }>(`/api/correo/${id}`, { method: 'PATCH', body: JSON.stringify({ finanzas: true }) }),
+  /** Anota que el correo ya está en Mis finanzas (entryId: el movimiento en que quedó). */
+  mark: (id: number, entryId?: number) => request<{ mail: InboxMail }>(`/api/correo/${id}`, { method: 'PATCH', body: JSON.stringify({ finanzas: true, entry_id: entryId }) }),
   remove: (id: number) => request<{ ok: boolean }>(`/api/correo/${id}`, { method: 'DELETE' }),
   /** Cambia la dirección: la anterior deja de recibir. */
   renew: () => request<{ address: string }>('/api/correo/direccion', { method: 'POST' }),

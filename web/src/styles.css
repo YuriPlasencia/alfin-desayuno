@@ -6908,6 +6908,22 @@ select {
   background: var(--board);
 }
 
+/* El movimiento en que quedó un correo: el monto y, debajo, de qué es. */
+.mail-entry {
+  display: grid;
+  gap: 2px;
+}
+
+.mail-entry strong {
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.mail-entry span {
+  color: var(--ink-2);
+  font-size: 14px;
+}
+
 .mail-renew {
   display: grid;
   gap: 8px;

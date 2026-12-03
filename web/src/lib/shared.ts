@@ -113,6 +113,30 @@ export function takeInboxMailForFinanzas(): number | null {
   }
 }
 
+const ENTRY_KEY = 'juntay.movimientoParaRevisar'
+
+/** Abre en Mis finanzas un movimiento ya guardado (el que anotó un correo), en su mes y su pestaña. */
+export function openEntryInFinanzas(entry: { id: number; kind: string; date: string }) {
+  try {
+    sessionStorage.setItem(ENTRY_KEY, JSON.stringify({ id: entry.id, month: entry.date.slice(0, 7) }))
+  } catch {
+    /* sin almacenamiento: igual se abre Mis finanzas */
+  }
+  window.location.href = entry.kind === 'ingreso' ? '/finanzas#/ingresos' : '/finanzas#/gastos'
+}
+
+/** El movimiento que Mis finanzas debe abrir al cargar; con forget se borra, una vez abierto. */
+export function entryForFinanzas(forget = false): { id: number; month: string } | null {
+  try {
+    const raw = sessionStorage.getItem(ENTRY_KEY)
+    if (forget) sessionStorage.removeItem(ENTRY_KEY)
+    const value = raw ? JSON.parse(raw) : null
+    return value && Number(value.id) > 0 && /^\d{4}-\d{2}$/.test(String(value.month)) ? { id: Number(value.id), month: String(value.month) } : null
+  } catch {
+    return null
+  }
+}
+
 /** El PDF adjunto de un correo, como archivo, para leerlo igual que una boleta subida. */
 export async function inboxMailDocument(id: number, name: string): Promise<File> {
   const response = await fetch(correo.document(id))

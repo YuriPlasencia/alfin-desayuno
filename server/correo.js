@@ -1,4 +1,5 @@
 import crypto from 'node:crypto'
+import { AI_ENABLED } from './ai.js'
 import { nowIso } from './db.js'
 import { saveInboxPhoto } from './fotos.js'
 import { pdb } from './platform.js'
@@ -25,6 +26,7 @@ const API_URL = String(process.env.RESEND_API_URL || 'https://api.resend.com').r
 export const MAIL_INBOX = Boolean(DOMAIN && WEBHOOK_SECRET && API_KEY)
 
 const MAX_MAILS = 60 // por persona, para que la lista no crezca sin fin
+const MAX_AUTO_DAY = 40 // correos que se leen solos por persona en un día; el resto espera en la lista
 const MAX_BODY = 20_000 // caracteres del texto que se guardan
 const MAX_MAIL_PHOTOS = 3 // imágenes adjuntas que pasan a Mis fotos
 const MAX_PHOTO_BYTES = 2_900_000 // lo que acepta la bandeja de fotos
@@ -53,6 +55,14 @@ pdb.exec(`
   );
   CREATE INDEX IF NOT EXISTS inbox_mails_user ON inbox_mails (user_id, id);
 `)
+for (const [column, definition] of [
+  // auto: qué pasó al leerlo solo: 'anotado', 'unido' (ese pago ya estaba), 'sin pago' o '' (espera a la persona).
+  ['auto', "TEXT NOT NULL DEFAULT ''"],
+  // entry_id: el movimiento de Mis finanzas en que quedó.
+  ['entry_id', 'INTEGER'],
+]) {
+  if (!pdb.prepare('PRAGMA table_info(inbox_mails)').all().some((col) => col.name === column)) pdb.exec(`ALTER TABLE inbox_mails ADD COLUMN ${column} ${definition};`)
+}
 
 // ---------- la dirección de cada persona ----------
 
@@ -177,11 +187,11 @@ async function receive(data) {
     .filter(Boolean)
     .map((token) => pdb.prepare('SELECT user_id FROM mail_boxes WHERE token = ?').get(token))
     .find(Boolean)
-  if (!box) return 'sin destinatario conocido'
+  if (!box) return { note: 'sin destinatario conocido' }
   const userId = box.user_id
   const resendId = String(data.email_id)
-  if (pdb.prepare('SELECT 1 FROM inbox_mails WHERE resend_id = ?').get(resendId)) return 'repetido'
-  if (pdb.prepare('SELECT COUNT(*) AS n FROM inbox_mails WHERE user_id = ?').get(userId).n >= MAX_MAILS) return 'lista llena'
+  if (pdb.prepare('SELECT 1 FROM inbox_mails WHERE resend_id = ?').get(resendId)) return { note: 'repetido' }
+  if (!makeRoom(userId)) return { note: 'lista llena' }
 
   const mail = await resend(`/emails/receiving/${encodeURIComponent(resendId)}`)
   const body = (String(mail.text || '').trim() || htmlToText(mail.html)).slice(0, MAX_BODY)
@@ -215,11 +225,46 @@ async function receive(data) {
         .run(userId, resendId, sender, subject, body, pdf?.name || '', pdf?.data || '', nowIso()).lastInsertRowid,
     )
   } catch {
-    return 'repetido'
+    return { note: 'repetido' }
   }
   const photos = images.filter((image) => saveInboxPhoto(userId, image).id).length
   if (photos) pdb.prepare('UPDATE inbox_mails SET photos = ? WHERE id = ?').run(photos, id)
-  return `guardado (${photos} fotos${pdf ? ', 1 PDF' : ''})`
+  return { note: `guardado (${photos} fotos${pdf ? ', 1 PDF' : ''})`, id }
+}
+
+/**
+ * Hace sitio para un correo nuevo. Con las reglas de reenvío la lista se llena sola: al llegar al
+ * tope se va el más antiguo que ya está en Mis finanzas (o que no era un pago). Los que la persona
+ * todavía no revisó no se tocan: si todos están así, el correo nuevo no entra.
+ */
+function makeRoom(userId) {
+  if (pdb.prepare('SELECT COUNT(*) AS n FROM inbox_mails WHERE user_id = ?').get(userId).n < MAX_MAILS) return true
+  const old = pdb.prepare("SELECT id FROM inbox_mails WHERE user_id = ? AND (finanzas_at != '' OR auto = 'sin pago') ORDER BY id LIMIT 1").get(userId)
+  if (!old) return false
+  pdb.prepare('DELETE FROM inbox_mails WHERE id = ?').run(old.id)
+  return true
+}
+
+/**
+ * Lee solo un correo recién guardado y lo anota en Mis finanzas (onMail es registerMail, de
+ * finanzas.js). No se intenta con la confirmación de Gmail ni con un correo que trae PDF (ese
+ * archivo se lee al llevarlo a mano), ni pasado el tope del día. Si no se puede, el correo
+ * queda en la lista como antes, a la espera de la persona.
+ */
+async function annotate(id, onMail) {
+  const row = pdb.prepare('SELECT * FROM inbox_mails WHERE id = ?').get(id)
+  if (!row || row.doc_name || gmailConfirm(row)) return 'espera a la persona'
+  const since = new Date(Date.now() - 86_400_000).toISOString()
+  if (pdb.prepare('SELECT COUNT(*) AS n FROM inbox_mails WHERE user_id = ? AND created_at >= ?').get(row.user_id, since).n > MAX_AUTO_DAY) return 'tope del día'
+  const user = pdb.prepare('SELECT id, name, email FROM users WHERE id = ?').get(row.user_id)
+  if (!user) return 'sin cuenta'
+  const { state, entryId } = await onMail(user, { id: row.id, sender: row.sender, subject: row.subject, body: row.body, created_at: row.created_at })
+  if (!state) return 'sin lectura'
+  const inFinanzas = state === 'anotado' || state === 'unido'
+  pdb
+    .prepare('UPDATE inbox_mails SET auto = ?, entry_id = ?, finanzas_at = CASE WHEN ? THEN ? ELSE finanzas_at END WHERE id = ?')
+    .run(state, entryId, inFinanzas ? 1 : 0, nowIso(), row.id)
+  return state
 }
 
 // ---------- API ----------
@@ -249,6 +294,9 @@ const publicRow = (row) => ({
   sender: row.sender,
   subject: row.subject,
   confirm: gmailConfirm(row),
+  // Lo que pasó al leerlo solo y, si quedó en Mis finanzas, el movimiento (null si ya se borró).
+  auto: row.auto,
+  entry: row.entry_kind ? { id: row.entry_id, kind: row.entry_kind, date: row.entry_date, amount: row.entry_amount, merchant: row.entry_merchant, account: row.entry_account } : null,
   preview: row.body.replace(FORWARD_NOISE, ' ').replace(/\s+/g, ' ').trim().slice(0, 140),
   created_at: row.created_at,
   finanzas_at: row.finanzas_at,
@@ -256,8 +304,11 @@ const publicRow = (row) => ({
   photos: row.photos,
 })
 
-const LIST = 'SELECT id, sender, subject, substr(body, 1, 400) AS body, doc_name, photos, created_at, finanzas_at FROM inbox_mails'
-const ownMail = (userId, id) => pdb.prepare('SELECT * FROM inbox_mails WHERE id = ? AND user_id = ?').get(Number(id), userId)
+// Cada correo con el movimiento en que quedó (la tabla fin_entries es de finanzas.js).
+const ENTRY = `e.kind AS entry_kind, e.date AS entry_date, e.amount AS entry_amount, e.merchant AS entry_merchant, e.account AS entry_account
+  FROM inbox_mails m LEFT JOIN fin_entries e ON e.id = m.entry_id AND e.user_id = m.user_id`
+const LIST = `SELECT m.id, m.sender, m.subject, substr(m.body, 1, 400) AS body, m.doc_name, m.photos, m.created_at, m.finanzas_at, m.auto, m.entry_id, ${ENTRY}`
+const ownMail = (userId, id) => pdb.prepare(`SELECT m.*, ${ENTRY} WHERE m.id = ? AND m.user_id = ?`).get(Number(id), userId)
 
 /** Un correo de la persona, para leerlo en Mis finanzas (null si no es suyo). */
 export function mailFor(userId, id) {
@@ -265,7 +316,7 @@ export function mailFor(userId, id) {
   return row ? { sender: row.sender, subject: row.subject, body: row.body, created_at: row.created_at } : null
 }
 
-export function mountCorreo(app, { requireUser }) {
+export function mountCorreo(app, { requireUser, onMail }) {
   // El aviso de Resend. Llega sin sesión: lo único que lo autoriza es la firma.
   app.post('/api/correo/entrante', async (req, res) => {
     if (!MAIL_INBOX) return res.status(404).end()
@@ -274,8 +325,15 @@ export function mountCorreo(app, { requireUser }) {
     const event = req.body
     if (event?.type !== 'email.received' || !event.data?.email_id) return res.json({ ok: true })
     try {
-      console.log(`[correo] ${await receive(event.data)}`)
+      const { note, id } = await receive(event.data)
+      console.log(`[correo] ${note}`)
       res.json({ ok: true })
+      // Ya guardado y con el aviso respondido, se lee solo: si esto falla, el correo sigue en la lista.
+      if (id && onMail) {
+        annotate(id, onMail)
+          .then((result) => console.log(`[correo] ${id}: ${result}`))
+          .catch((err) => console.error('[correo] no se pudo anotar solo:', err?.message || err))
+      }
     } catch (err) {
       // Con un error, Resend vuelve a avisar más tarde.
       console.error('[correo] no se pudo recibir:', err?.message || err)
@@ -285,9 +343,10 @@ export function mountCorreo(app, { requireUser }) {
 
   app.get('/api/correo', requireUser, (req, res) => {
     res.setHeader('Cache-Control', 'no-store')
-    if (!MAIL_INBOX) return res.json({ enabled: false, address: '', mails: [], max: MAX_MAILS })
-    const rows = pdb.prepare(`${LIST} WHERE user_id = ? ORDER BY id DESC`).all(req.user.id)
-    res.json({ enabled: true, address: addressOf(boxOf(req.user.id)), mails: rows.map(publicRow), max: MAX_MAILS })
+    if (!MAIL_INBOX) return res.json({ enabled: false, auto: false, address: '', mails: [], max: MAX_MAILS })
+    const rows = pdb.prepare(`${LIST} WHERE m.user_id = ? ORDER BY m.id DESC`).all(req.user.id)
+    // auto: los correos se leen y se anotan solos al llegar (hace falta la lectura con Claude).
+    res.json({ enabled: true, auto: Boolean(onMail) && AI_ENABLED, address: addressOf(boxOf(req.user.id)), mails: rows.map(publicRow), max: MAX_MAILS })
   })
 
   // Dirección nueva: la anterior deja de recibir (por si llegó a manos de alguien más).
@@ -318,7 +377,11 @@ export function mountCorreo(app, { requireUser }) {
   app.patch('/api/correo/:id', requireUser, (req, res) => {
     const row = ownMail(req.user.id, req.params.id)
     if (!row) return res.status(404).json({ error: 'Ese correo ya no está' })
-    if (req.body?.finanzas === true) pdb.prepare('UPDATE inbox_mails SET finanzas_at = ? WHERE id = ?').run(nowIso(), row.id)
+    if (req.body?.finanzas === true) {
+      // entry_id: el movimiento en que quedó, para mostrarlo junto al correo.
+      const entry = pdb.prepare('SELECT id FROM fin_entries WHERE id = ? AND user_id = ?').get(Number(req.body?.entry_id) || 0, req.user.id)
+      pdb.prepare('UPDATE inbox_mails SET finanzas_at = ?, entry_id = COALESCE(?, entry_id) WHERE id = ?').run(nowIso(), entry?.id ?? null, row.id)
+    }
     res.json({ mail: publicRow(ownMail(req.user.id, row.id)) })
   })
 

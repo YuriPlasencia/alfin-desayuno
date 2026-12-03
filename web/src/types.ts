@@ -345,15 +345,23 @@ export interface FinEntry {
   amount: number
   current_value: number | null
   note: string
+  /** De qué cuenta, tarjeta o billetera salió («BCP Crédito ···1234», «Yape»); '' si no se sabe. */
+  account: string
   doc_id: number | null
   has_doc: boolean
   source: 'manual' | 'ocr' | 'ia'
+  /** Falso mientras la persona no confirma un movimiento que se anotó solo desde un correo. */
+  reviewed: boolean
+  /** Tiene el aviso de su banco (lo anotó un correo o un correo se le unió). */
+  from_mail: boolean
   lines: FinLine[]
 }
 
 export interface FinState {
   month: string
   entries: FinEntry[]
+  /** Movimientos anotados solos que faltan confirmar, por mes y tipo (también fuera del mes que se mira). */
+  unreviewed: { month: string; kind: FinKind; count: number }[]
   catalog: { gasto: string[]; rubros: string[]; ingreso: string[]; lineasIngreso: string[]; inversion: string[] }
   ai: boolean
 }
@@ -365,6 +373,8 @@ export interface FinDraft {
   concept: string
   category: string
   amount: number
+  /** La cuenta o tarjeta, cuando la lectura de un correo la trae. */
+  account?: string
   lines: FinLine[]
 }
 
@@ -387,6 +397,10 @@ export interface InboxMail {
   subject: string
   /** Si es el correo con el que Gmail pide confirmar el reenvío: su código y la cuenta que lo pidió. */
   confirm: { code: string; account: string } | null
+  /** Qué pasó al leerlo solo: se anotó, ese pago ya estaba anotado, no era un pago, o '' si espera a la persona. */
+  auto: '' | 'anotado' | 'unido' | 'sin pago'
+  /** El movimiento de Mis finanzas en que quedó (null si no hay o ya se borró). */
+  entry: { id: number; kind: FinKind; date: string; amount: number; merchant: string; account: string } | null
   /** Las primeras palabras del correo. */
   preview: string
   created_at: string

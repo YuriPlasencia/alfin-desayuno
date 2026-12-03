@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { correo } from '../api'
-import { sendInboxMailToFinanzas } from '../lib/shared'
+import { soles } from '../lib/format'
+import { openEntryInFinanzas, sendInboxMailToFinanzas } from '../lib/shared'
 import type { InboxMail } from '../types'
 import { Button, Icon, Modal } from './ui'
 
@@ -114,7 +115,8 @@ function ForwardGuide({ confirm }: { confirm: InboxMail['confirm'] }) {
  * a su buzón: solo ve lo que ella reenvía. No aparece si el servidor no recibe correos.
  */
 export function MailInbox() {
-  const [box, setBox] = useState<{ address: string; mails: InboxMail[] } | null>(null)
+  // auto: el servidor lee y anota solo cada correo que llega.
+  const [box, setBox] = useState<{ address: string; auto: boolean; mails: InboxMail[] } | null>(null)
   const [shown, setShown] = useState(false)
   const [loading, setLoading] = useState(false)
   const [guideOpen, setGuideOpen] = useState(false)
@@ -128,7 +130,7 @@ export function MailInbox() {
     return correo
       .list()
       .then((result) => {
-        if (result.enabled) setBox({ address: result.address, mails: result.mails })
+        if (result.enabled) setBox({ address: result.address, auto: result.auto, mails: result.mails })
       })
       .catch(() => {})
       .finally(() => setLoading(false))
@@ -148,7 +150,8 @@ export function MailInbox() {
 
   // El correo con el código de Gmail no es un pago: no cuenta entre los que faltan revisar.
   const payments = box.mails.filter((mail) => !mail.confirm)
-  const pending = payments.filter((mail) => !mail.finanzas_at).length
+  // Por revisar: los que no se anotaron solos ni se descartaron por no traer un pago.
+  const pending = payments.filter((mail) => !mail.finanzas_at && mail.auto !== 'sin pago').length
   const total = box.mails.length
   const onlyCode = Boolean(confirm) && !payments.length
   const hint = !total ? 'Reenvía los de tu banco, Yape o delivery' : onlyCode ? 'Llegó el código de Gmail' : pending ? `${pending} por revisar` : total === 1 ? '1 correo guardado' : `${total} correos guardados`
@@ -184,7 +187,8 @@ export function MailInbox() {
         <div id="correos-lista" className="mail-panel">
           <div className="mail-how">
             <p className="small">
-              Reenvía a esta dirección el correo de un pago: el aviso de tu banco, la constancia de Yape o Plin, el recibo de un delivery. Juntay solo ve lo que tú le reenvías.
+              Reenvía a esta dirección el correo de un pago: el aviso de tu banco, la constancia de Yape o Plin, el recibo de un delivery.{' '}
+              {box.auto ? 'Juntay lo lee y lo anota solo en tus finanzas; tú solo confirmas que esté bien. ' : ''}Juntay solo ve lo que tú le reenvías.
             </p>
             <CopyBox value={box.address} label="Tu dirección de Juntay" />
             {error ? (
@@ -226,7 +230,9 @@ export function MailInbox() {
                   ? 'Llegó el código de Gmail: está en el paso 3 de la guía. Cuando lo uses, quita ese correo.'
                   : pending
                   ? `${pending} ${pending === 1 ? 'correo por revisar' : 'correos por revisar'}. Toca uno para llevarlo a tus finanzas.`
-                  : 'Ya revisaste todos tus correos. Quita los que no necesites.'}
+                  : box.auto
+                    ? 'Tus correos ya están en tus finanzas. Toca uno para ver cómo quedó.'
+                    : 'Ya revisaste todos tus correos. Quita los que no necesites.'}
             </p>
             <Button variant="ghost" size="sm" icon="refresh" disabled={loading} onClick={() => void load()}>
               {loading ? 'Actualizando…' : 'Actualizar'}
@@ -246,6 +252,12 @@ export function MailInbox() {
                     </span>
                     {mail.confirm ? (
                       <span className="badge tone-brand-soft">Código de Gmail</span>
+                    ) : mail.auto === 'anotado' ? (
+                      <span className="badge tone-success">Anotado solo</span>
+                    ) : mail.auto === 'unido' ? (
+                      <span className="badge tone-info">Ya estaba anotado</span>
+                    ) : mail.auto === 'sin pago' && !mail.finanzas_at ? (
+                      <span className="badge tone-muted">No es un pago</span>
                     ) : mail.finanzas_at ? (
                       <span className="badge tone-info">En finanzas</span>
                     ) : (
@@ -308,8 +320,10 @@ function MailActions({ mail, onClose, onRemoved }: { mail: InboxMail; onClose: (
   const notes = [
     mail.has_doc ? 'Trae un PDF adjunto: al llevarlo a tus finanzas se lee ese archivo.' : '',
     mail.photos ? `${mail.photos === 1 ? 'Su foto adjunta está' : `Sus ${mail.photos} fotos adjuntas están`} en Mis fotos.` : '',
-    mail.finanzas_at ? `Lo llevaste a tus finanzas el ${when(mail.finanzas_at)}.` : '',
+    mail.finanzas_at && !mail.auto ? `Lo llevaste a tus finanzas el ${when(mail.finanzas_at)}.` : '',
+    mail.auto === 'sin pago' && !mail.finanzas_at ? 'Juntay no encontró un pago en este correo. Si lo hay, llévalo a tus finanzas.' : '',
   ].filter(Boolean)
+  const entry = mail.entry
 
   return (
     <Modal open onClose={onClose} title={mail.subject || 'Sin asunto'} description={`De ${mail.sender} · ${when(mail.created_at)}`}>
@@ -322,6 +336,25 @@ function MailActions({ mail, onClose, onRemoved }: { mail: InboxMail; onClose: (
             </p>
             <CopyBox value={mail.confirm.code} label="Código de confirmación de Gmail" code />
             <p className="small muted">Si tú no agregaste esta dirección en Gmail, no uses el código: quita el correo de la lista.</p>
+          </div>
+        ) : null}
+        {entry ? (
+          <div className="mail-confirm">
+            <p className="small">
+              {mail.auto === 'anotado'
+                ? 'Juntay lo anotó solo en tus finanzas:'
+                : mail.auto === 'unido'
+                  ? 'Este pago ya estaba anotado en tus finanzas; el correo se unió a ese movimiento:'
+                  : 'Está en tus finanzas:'}
+            </p>
+            <p className="mail-entry">
+              <strong>{soles(entry.amount)}</strong>
+              <span>
+                {entry.kind === 'ingreso' ? 'Ingreso' : 'Gasto'}
+                {entry.merchant ? ` · ${entry.merchant}` : ''} · {entry.date.slice(8, 10)}/{entry.date.slice(5, 7)}
+                {entry.account ? ` · ${entry.account}` : ''}
+              </span>
+            </p>
           </div>
         ) : null}
         {/* El correo se muestra como texto, nunca como HTML: es contenido que viene de fuera. */}
@@ -352,7 +385,12 @@ function MailActions({ mail, onClose, onRemoved }: { mail: InboxMail; onClose: (
           </div>
         ) : (
           <>
-            {mail.confirm ? null : (
+            {mail.confirm ? null : entry ? (
+              // Ya tiene su movimiento: se abre ese, en vez de anotarlo otra vez.
+              <Button icon="wallet" disabled={busy} onClick={() => openEntryInFinanzas(entry)}>
+                Ver en mis finanzas
+              </Button>
+            ) : (
               <Button icon="wallet" disabled={busy} onClick={() => sendInboxMailToFinanzas(mail.id)}>
                 {mail.finanzas_at ? 'Llevar otra vez a mis finanzas' : 'A mis finanzas'}
               </Button>

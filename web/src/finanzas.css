@@ -25,6 +25,50 @@
   color: var(--ink-2);
 }
 
+/* Aviso de que un pago se unió con otro: buena noticia, en verde. */
+.fin-notice {
+  background: var(--green-soft);
+}
+
+.fin-notice .link-btn {
+  margin-left: auto;
+  flex: none;
+}
+
+/* Movimientos que se anotaron solos desde un correo, a la espera de un «están bien». */
+.fin-review {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--blue-line);
+  border-radius: var(--radius-lg);
+  background: var(--blue-soft);
+  color: var(--ink);
+}
+
+.fin-review > svg {
+  flex: none;
+  color: var(--blue);
+}
+
+.fin-review p {
+  flex: 1 1 240px;
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.45;
+}
+
+.fin-review-more {
+  margin: -6px 0 0;
+}
+
+.fin-row-badge {
+  margin-left: 8px;
+  vertical-align: middle;
+}
+
 .fin .section-title {
   margin: 0 0 12px;
   font-size: 16px;

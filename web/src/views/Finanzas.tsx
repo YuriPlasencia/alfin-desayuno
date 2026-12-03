@@ -5,7 +5,7 @@ import { Button, EmptyState, Field, Icon, IconButton, Input, Modal, Select } fro
 import { soles } from '../lib/format'
 import { compressImageFile } from '../lib/image'
 import { fileToDataUrl, readPdf } from '../lib/pdf'
-import { inboxMailDocument, takeInboxMailForFinanzas, takeInboxPhotoForFinanzas } from '../lib/shared'
+import { entryForFinanzas, inboxMailDocument, takeInboxMailForFinanzas, takeInboxPhotoForFinanzas } from '../lib/shared'
 import { PendingPhotosLink } from '../components/PhotoInbox'
 import type { FinDraft, FinEntry, FinKind, FinLine, FinState } from '../types'
 import { FinanzasPanel, RankBars } from './FinanzasPanel'
@@ -27,6 +27,8 @@ const readTab = (): Tab => {
 const thisMonth = () => new Date().toISOString().slice(0, 7)
 const today = () => new Date().toISOString().slice(0, 10)
 const sum = (values: number[]) => Math.round(values.reduce((a, b) => a + b, 0) * 100) / 100
+/** «noviembre de 2026», de un mes en AAAA-MM. */
+const monthName = (month: string) => new Date(`${month}-15T12:00:00`).toLocaleDateString('es-PE', { month: 'long', year: 'numeric' })
 
 /** Lo que se edita en el formulario: un movimiento guardado o el borrador de una boleta. */
 type Editing = {
@@ -40,9 +42,12 @@ type Editing = {
 
 export function Finanzas() {
   const [tab, setTab] = useState<Tab>(readTab)
-  const [month, setMonth] = useState(thisMonth)
+  // Llegó desde un correo que se anotó solo: se abre ese movimiento, en su mes.
+  const [wanted] = useState(() => entryForFinanzas())
+  const [month, setMonth] = useState(() => wanted?.month || thisMonth())
   const [state, setState] = useState<FinState | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
   const [editing, setEditing] = useState<Editing | null>(null)
   const [scanning, setScanning] = useState(false)
   // La foto de la bandeja «por ordenar» que se está registrando: al guardar, se anota que ya vino aquí.
@@ -146,6 +151,25 @@ export function Finanzas() {
 
   const entries = state?.entries ?? []
   const byKind = (kind: FinKind) => entries.filter((e) => e.kind === kind)
+  const openEntry = (entry: FinEntry) => setEditing({ kind: entry.kind, entry, draft: null, docId: entry.doc_id, source: entry.source, warning: '' })
+
+  const openedWanted = useRef(false)
+  useEffect(() => {
+    if (!wanted || openedWanted.current || !state || state.month !== wanted.month) return
+    openedWanted.current = true
+    entryForFinanzas(true)
+    const entry = state.entries.find((e) => e.id === wanted.id)
+    if (entry) openEntry(entry)
+  }, [state, wanted])
+
+  /** «Están bien»: confirma los movimientos del mes que se anotaron solos. */
+  const confirmAll = (ids: number[]) => {
+    setError(null)
+    finanzas
+      .reviewed(ids)
+      .then(load)
+      .catch((err) => setError(err instanceof Error ? err.message : 'No se pudo confirmar'))
+  }
 
   return (
     <div className="portal fin">
@@ -191,6 +215,14 @@ export function Finanzas() {
             {error}
           </p>
         ) : null}
+        {notice ? (
+          <p className="fin-note fin-notice small" role="status">
+            <Icon name="check" size={15} /> {notice}
+            <button type="button" className="link-btn" onClick={() => setNotice(null)}>
+              Entendido
+            </button>
+          </p>
+        ) : null}
         {state && !state.ai && tab !== 'resumen' && tab !== 'inversiones' ? (
           <p className="fin-note small muted">
             <Icon name="info" size={15} /> La lectura automática es gratuita y a veces se equivoca: revisa las líneas antes de guardar.
@@ -212,7 +244,10 @@ export function Finanzas() {
             scanning={scanning}
             onScan={(file) => void scan(KIND_OF[tab] as 'ingreso' | 'gasto', file)}
             onAdd={() => setEditing({ kind: KIND_OF[tab], entry: null, draft: null, docId: null, source: 'manual', warning: '' })}
-            onOpen={(entry) => setEditing({ kind: entry.kind, entry, draft: null, docId: entry.doc_id, source: entry.source, warning: '' })}
+            onOpen={openEntry}
+            otherMonths={state.unreviewed.filter((u) => u.kind === KIND_OF[tab] && u.month !== month).map((u) => u.month)}
+            onMonth={setMonth}
+            onConfirm={confirmAll}
           />
         )}
       </main>
@@ -221,14 +256,17 @@ export function Finanzas() {
         <EntryEditor
           editing={editing}
           catalog={state.catalog}
+          mailId={inboxMail.current}
           onClose={() => {
             inboxPhoto.current = null
             inboxMail.current = null
             setEditing(null)
           }}
-          onSaved={() => {
+          onSaved={(saved) => {
             if (inboxPhoto.current) void fotos.mark(inboxPhoto.current, { finanzas: true }).catch(() => {})
-            if (inboxMail.current) void correo.mark(inboxMail.current).catch(() => {})
+            if (inboxMail.current) void correo.mark(inboxMail.current, saved?.id).catch(() => {})
+            // Ese pago ya estaba anotado por la otra vía (la boleta o el aviso del banco): quedó uno solo.
+            setNotice(saved?.merged ? 'Este pago ya estaba anotado: se unieron y quedó uno solo.' : null)
             inboxPhoto.current = null
             inboxMail.current = null
             setEditing(null)
@@ -249,6 +287,9 @@ function Movements({
   onScan,
   onAdd,
   onOpen,
+  otherMonths,
+  onMonth,
+  onConfirm,
 }: {
   kind: FinKind
   entries: FinEntry[]
@@ -256,11 +297,45 @@ function Movements({
   onScan: (file: File) => void
   onAdd: () => void
   onOpen: (entry: FinEntry) => void
+  /** Otros meses con movimientos de este tipo anotados solos, sin confirmar. */
+  otherMonths: string[]
+  onMonth: (month: string) => void
+  onConfirm: (ids: number[]) => void
 }) {
   const input = useRef<HTMLInputElement>(null)
   const isIncome = kind === 'ingreso'
+  const unreviewed = entries.filter((e) => !e.reviewed)
+  const what = (n: number) => (isIncome ? (n === 1 ? 'ingreso se anotó solo' : 'ingresos se anotaron solos') : n === 1 ? 'gasto se anotó solo' : 'gastos se anotaron solos')
   return (
     <div className="stack">
+      {unreviewed.length ? (
+        <div className="fin-review" role="status">
+          <Icon name="mail" size={18} />
+          <p>
+            <strong>
+              {unreviewed.length} {what(unreviewed.length)}
+            </strong>{' '}
+            desde tus correos. {unreviewed.length === 1 ? 'Míralo en la lista: tócalo si hay algo que corregir.' : 'Míralos en la lista: toca el que esté mal para corregirlo.'}
+          </p>
+          <Button size="sm" icon="check" onClick={() => onConfirm(unreviewed.map((e) => e.id))}>
+            {unreviewed.length === 1 ? 'Está bien' : 'Están bien'}
+          </Button>
+        </div>
+      ) : null}
+      {otherMonths.length ? (
+        <p className="small muted fin-review-more">
+          También hay sin revisar en{' '}
+          {otherMonths.map((m, i) => (
+            <span key={m}>
+              {i ? ', ' : ''}
+              <button type="button" className="link-btn" onClick={() => onMonth(m)}>
+                {monthName(m)}
+              </button>
+            </span>
+          ))}
+          .
+        </p>
+      ) : null}
       <div className="fin-actions">
         <Button icon="camera" disabled={scanning} onClick={() => input.current?.click()}>
           {scanning ? 'Leyendo la boleta…' : isIncome ? 'Subir boleta de pago' : 'Subir boleta o recibo'}
@@ -327,7 +402,10 @@ function EntryTable({ entries, isIncome, onOpen }: { entries: FinEntry[]; isInco
                 <td>
                   <strong>{title}</strong>
                   {entry.has_doc ? <Icon name="clipboard" size={13} /> : null}
+                  {entry.from_mail ? <Icon name="mail" size={13} /> : null}
+                  {entry.reviewed ? null : <span className="badge tone-warning fin-row-badge">Sin revisar</span>}
                   {detail ? <span className="fin-row-detail small muted">{detail}</span> : null}
+                  {entry.account ? <span className="fin-row-detail small muted">{entry.account}</span> : null}
                   {!isIncome && entry.lines.length ? (
                     <span className="fin-row-detail small muted">
                       {entry.lines.length} {entry.lines.length === 1 ? 'producto' : 'productos'} · {rubrosOf(entry).join(', ')}
@@ -537,13 +615,17 @@ function DocViewer({ docId }: { docId: number }) {
 function EntryEditor({
   editing,
   catalog,
+  mailId,
   onClose,
   onSaved,
 }: {
   editing: Editing
   catalog: FinState['catalog']
+  /** El correo de la lista del que sale este movimiento, si la persona lo trajo de ahí. */
+  mailId: number | null
   onClose: () => void
-  onSaved: () => void
+  /** saved: el movimiento creado (merged: se unió con uno que ya estaba). Sin valor al editar o borrar. */
+  onSaved: (saved?: { id: number; merged: boolean }) => void
 }) {
   const { kind, entry, draft } = editing
   const base = entry ?? draft
@@ -559,6 +641,7 @@ function EntryEditor({
   const [amount, setAmount] = useState(base ? String(base.amount) : '')
   const [current, setCurrent] = useState(entry?.current_value != null ? String(entry.current_value) : '')
   const [note, setNote] = useState(entry?.note || '')
+  const [account, setAccount] = useState(base?.account || '')
   const [lines, setLines] = useState<FinLine[]>(base?.lines ? base.lines.map((l) => ({ ...l })) : [])
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
@@ -578,12 +661,16 @@ function EntryEditor({
       amount: Number(amount) || 0,
       current_value: isInvest && current !== '' ? Number(current) : null,
       note: note.trim(),
+      account: isInvest ? '' : account.trim(),
       lines: isInvest ? [] : lines.filter((l) => l.description.trim() || l.amount),
     }
     try {
-      if (entry) await finanzas.update(entry.id, body)
-      else await finanzas.create({ ...body, kind, doc_id: editing.docId, source: editing.source })
-      onSaved()
+      if (entry) {
+        await finanzas.update(entry.id, body)
+        onSaved()
+      } else {
+        onSaved(await finanzas.create({ ...body, kind, doc_id: editing.docId, source: editing.source, mail_id: mailId }))
+      }
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'No se pudo guardar')
       setBusy(false)
@@ -610,7 +697,9 @@ function EntryEditor({
           ? editing.source === 'ia'
             ? 'Leído con IA. Revisa y guarda.'
             : 'Leído automáticamente. Revisa cada línea y corrige lo que haga falta.'
-          : undefined
+          : entry && !entry.reviewed
+            ? 'Se anotó solo desde un correo. Corrige lo que haga falta y guarda: queda revisado.'
+            : undefined
       }
       footer={
         <>
@@ -659,7 +748,11 @@ function EntryEditor({
             <Field label="Valor actual (S/)" hint="Actualízalo para ver cuánto ganaste">
               <Input type="number" inputMode="decimal" min="0" step="0.01" value={current} onChange={(e) => setCurrent(e.target.value)} />
             </Field>
-          ) : null}
+          ) : (
+            <Field label={isIncome ? 'Cuenta donde entró (opcional)' : 'Cuenta o tarjeta (opcional)'}>
+              <Input value={account} onChange={(e) => setAccount(e.target.value)} maxLength={60} placeholder="Ej. BCP Crédito ···1234, Yape, efectivo" />
+            </Field>
+          )}
         </div>
 
         {!isInvest ? (

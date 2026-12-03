@@ -50,7 +50,7 @@ import { recordRead } from './usage.js'
 import { mountAdmin } from './admin.js'
 import { linkVisitor, mountVisits } from './visits.js'
 import { mountCorreo } from './correo.js'
-import { mountFinanzas } from './finanzas.js'
+import { mountFinanzas, registerMail } from './finanzas.js'
 import { mountFotos } from './fotos.js'
 import { EMAIL_VERIFY, checkLoginCode, sendLoginCode } from './mail.js'
 import { mountSecreto,secretBeforeMemberDelete, secretGameExists, secretSummary } from './secreto.js'
@@ -1507,7 +1507,8 @@ mountFinanzas(app, { requireUser, tooManyAttempts, failAttempt })
 mountFotos(app, { requireUser })
 
 // Correos por revisar: lo que cada persona reenvía a su dirección privada (banco, Yape, delivery).
-mountCorreo(app, { requireUser })
+// Al llegar, cada correo se lee y se anota solo en Mis finanzas (registerMail); la persona solo confirma.
+mountCorreo(app, { requireUser, onMail: registerMail })
 
 // ---------- static ----------
 

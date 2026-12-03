@@ -281,6 +281,8 @@ export function FinanzasPanel({ month, onGo }: { month: string; onGo: (tab: 'ing
       : totals(gastos.map((e) => [e.brand, e.amount]))
     const rubroRows = totals(lines.filter((l) => (!brand || l.brand === brand) && matchQuery(l) && l.category === 'Supermercado').map((l) => [l.rubro, l.amount]))
     const categoryRows = totals(selEntries.map((e) => [e.category, e.amount]))
+    // De qué cuenta salió: solo cuando algún gasto la trae (la deja el aviso del banco o la escribe la persona).
+    const accountRows = selEntries.some((e) => e.account) ? totals(selEntries.map((e) => [e.account || 'Sin indicar', e.amount])) : []
     const selectionTotal = byLine ? round(selLines.reduce((a, l) => a + l.amount, 0)) : round(selEntries.reduce((a, e) => a + e.amount, 0))
     const selectionCount = byLine ? new Set(selLines.map((l) => l.entryId)).size : selEntries.length
 
@@ -299,6 +301,7 @@ export function FinanzasPanel({ month, onGo }: { month: string; onGo: (tab: 'ing
       value: round(inversiones.reduce((a, e) => a + (e.current_value ?? e.amount), 0)),
       hasGastos: gastos.length > 0,
       brandRows,
+      accountRows,
       rubroRows,
       categoryRows,
       selLines,
@@ -431,6 +434,7 @@ export function FinanzasPanel({ month, onGo }: { month: string; onGo: (tab: 'ing
               />
               <RankBars title={brand ? `Supermercado en ${brand}, por rubro` : 'Supermercado por rubro'} hint="Toca un rubro para filtrar" rows={view.rubroRows} active={rubro} onPick={toggle(rubro, setRubro)} />
               {!q && !rubro ? <RankBars title={brand ? `Categorías en ${brand}` : 'Gasto por categoría'} rows={view.categoryRows} /> : null}
+              {!q && !rubro ? <RankBars title={brand ? `De qué cuenta salió en ${brand}` : 'De qué cuenta salió'} rows={view.accountRows} /> : null}
               {q && view.avgByBrand.length ? (
                 <section className="card fin-panel-card">
                   <header className="fin-panel-head">
