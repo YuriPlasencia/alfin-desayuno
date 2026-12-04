@@ -248,6 +248,7 @@ export function Finanzas({ events = [], sharedPhoto = null, name = '' }: { event
             onOpen={openEntry}
             onGo={go}
             onMonth={setMonth}
+            onReload={() => void load()}
           />
         ) : tab === 'panel' ? (
           <FinanzasPanel month={month} onGo={go} />
@@ -310,6 +311,7 @@ function FinHome({
   onOpen,
   onGo,
   onMonth,
+  onReload,
 }: {
   state: FinState
   events: EventSummary[]
@@ -320,6 +322,8 @@ function FinHome({
   onOpen: (entry: FinEntry) => void
   onGo: (tab: Tab) => void
   onMonth: (month: string) => void
+  /** Vuelve a pedir los movimientos (una importación de correos terminó de leerse). */
+  onReload: () => void
 }) {
   const camera = useRef<HTMLInputElement>(null)
   const file = useRef<HTMLInputElement>(null)
@@ -467,7 +471,7 @@ function FinHome({
         </div>
       </div>
 
-      <MailInbox />
+      <MailInbox onImported={onReload} />
       <PhotoInbox events={events} hero noCamera opened={sharedPhoto} />
       {topCategories.length ? null : categories}
 

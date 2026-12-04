@@ -6904,6 +6904,13 @@ select {
   margin: 0;
 }
 
+/* «Conectar mi Gmail»: el botón no se estira y sus avisos van debajo. */
+.mail-gmail {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+
 .mail-confirm code {
   background: var(--board);
 }

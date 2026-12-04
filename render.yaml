@@ -37,6 +37,10 @@ services:
         sync: false
       - key: RESEND_WEBHOOK_SECRET
         sync: false
+      # «Conectar mi Gmail»: ID de cliente de Google (proyecto aparte del de entrar) con el permiso
+      # gmail.readonly. Sin él, el botón no aparece. Ver README.
+      - key: GMAIL_CLIENT_ID
+        sync: false
       # Lectura de boletas y constancias con Claude; sin clave o si falla, sigue el OCR
       - key: ANTHROPIC_API_KEY
         sync: false

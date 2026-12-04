@@ -30,6 +30,15 @@ declare global {
           prompt: () => void
           cancel: () => void
         }
+        // El permiso para leer Gmail una vez (lib/gmail.ts).
+        oauth2: {
+          initTokenClient: (options: {
+            client_id: string
+            scope: string
+            callback: (response: { access_token?: string; scope?: string; error?: string }) => void
+            error_callback?: (error: { type: string }) => void
+          }) => { requestAccessToken: () => void }
+        }
       }
     }
   }

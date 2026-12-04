@@ -145,6 +145,31 @@ export function openMailImport() {
   window.dispatchEvent(new Event(IMPORT_EVENT))
 }
 
+const MAIL_OPEN_KEY = 'juntay.verCorreos'
+export const MAIL_EVENT = 'juntay:ver-correos'
+
+/** Abre Mis finanzas con la lista de Correos de pagos desplegada (empezó una lectura de Gmail). */
+export function openMailInbox() {
+  try {
+    sessionStorage.setItem(MAIL_OPEN_KEY, '1')
+  } catch {
+    /* sin almacenamiento: igual se abre Mis finanzas */
+  }
+  goToFinanzas('#/')
+  window.dispatchEvent(new Event(MAIL_EVENT))
+}
+
+/** ¿Hay que desplegar esa lista? Se entrega una sola vez. */
+export function takeMailOpen(): boolean {
+  try {
+    const asked = sessionStorage.getItem(MAIL_OPEN_KEY) === '1'
+    sessionStorage.removeItem(MAIL_OPEN_KEY)
+    return asked
+  } catch {
+    return false
+  }
+}
+
 /** ¿Hay que abrir esa guía? Se entrega una sola vez. */
 export function takeMailImport(): boolean {
   try {

@@ -183,7 +183,20 @@ export const correo = {
   /** auto: los correos se leen y se anotan solos al llegar. */
   /** welcome: todavía no respondió la invitación a traer sus pagos de los últimos 2 meses. */
   list: () =>
-    request<{ enabled: boolean; auto: boolean; address: string; mails: InboxMail[]; max: number; welcome?: boolean; welcome_answer?: '' | 'si' | 'no' }>('/api/correo'),
+    request<{
+      enabled: boolean
+      auto: boolean
+      address: string
+      mails: InboxMail[]
+      max: number
+      welcome?: boolean
+      welcome_answer?: '' | 'si' | 'no'
+      /** El cliente de Google para pedir permiso de leer Gmail ('' si no se ofrece) y cuántos días se leen. */
+      gmail?: string
+      gmail_days?: number
+    }>('/api/correo'),
+  /** Lee los avisos de pago del último mes con la llave que dio Google (total: cuántos encontró). */
+  gmail: (accessToken: string) => request<{ id: number | null; total: number }>('/api/correo/gmail', json({ access_token: accessToken })),
   /** La respuesta a esa invitación. */
   welcome: (answer: 'si' | 'no') => request<{ ok: boolean }>('/api/correo/bienvenida', json({ answer })),
   get: (id: number) => request<{ mail: InboxMail & { body: string; doc_name: string } }>(`/api/correo/${id}`),
@@ -198,7 +211,8 @@ export const correo = {
 
 /** Juntay: cuentas y eventos (fuera de un evento). */
 export const platform = {
-  config: () => request<{ googleClientId: string; nameLogin: boolean; emailVerify: boolean }>('/api/config'),
+  /** gmailRead: se ofrece conectar Gmail para leer, una vez, los avisos de pago del último mes. */
+  config: () => request<{ googleClientId: string; nameLogin: boolean; emailVerify: boolean; gmailRead?: boolean }>('/api/config'),
   /** Manda un código de 6 dígitos y un enlace al correo. */
   startEmail: (name: string, email: string, commercial: boolean, next: string) =>
     request<{ ok: boolean }>('/api/auth/email/start', json({ name, email, commercial, next })),

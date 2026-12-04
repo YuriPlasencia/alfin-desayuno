@@ -49,7 +49,7 @@ import { scrapeQuoteImage } from './ocr.js'
 import { recordRead } from './usage.js'
 import { mountAdmin } from './admin.js'
 import { linkVisitor, mountVisits } from './visits.js'
-import { mountCorreo } from './correo.js'
+import { GMAIL_READ, mountCorreo } from './correo.js'
 import { mountFinanzas, registerMail } from './finanzas.js'
 import { mountFotos } from './fotos.js'
 import { EMAIL_VERIFY, checkLoginCode, sendLoginCode } from './mail.js'
@@ -220,7 +220,7 @@ const failAttempt = (key) => {
 const VERSION = (process.env.RENDER_GIT_COMMIT || '').slice(0, 7) || 'local'
 app.get('/api/health', (_req, res) => res.json({ ok: true, version: VERSION }))
 
-app.get('/api/config', (_req, res) => res.json({ googleClientId: GOOGLE_CLIENT_ID, nameLogin: NAME_LOGIN, emailVerify: EMAIL_VERIFY }))
+app.get('/api/config', (_req, res) => res.json({ googleClientId: GOOGLE_CLIENT_ID, nameLogin: NAME_LOGIN, emailVerify: EMAIL_VERIFY, gmailRead: GMAIL_READ }))
 
 app.get('/api/me', (req, res) => {
   res.setHeader('Cache-Control', 'no-store')

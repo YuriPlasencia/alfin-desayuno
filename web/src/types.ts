@@ -409,6 +409,8 @@ export interface MailBundle {
   finished: boolean
   /** Se quedó a medias (el servidor se reinició): reenviarlo sigue donde se quedó. */
   stalled: boolean
+  /** 'gmail': no llegó reenviado, se leyó del Gmail de la persona con su permiso. */
+  source?: 'gmail'
 }
 
 export interface InboxMail {

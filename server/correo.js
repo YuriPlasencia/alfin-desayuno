@@ -3,13 +3,15 @@ import PostalMime from 'postal-mime'
 import { AI_ENABLED } from './ai.js'
 import { nowIso } from './db.js'
 import { saveInboxPhoto } from './fotos.js'
+import { GMAIL_CLIENT_ID, GMAIL_DAYS, gmailNoticeIds, gmailRaw, gmailRevoke, gmailTokenOk } from './gmail.js'
 import { pdb } from './platform.js'
 
 /*
  * Correos por revisar: cada persona tiene una dirección privada (<clave>@INBOUND_DOMAIN). Lo que
  * reenvía ahí (el aviso de su banco, la constancia de Yape o Plin, el recibo de un delivery)
  * queda en su lista; después lo lleva a Mis finanzas, donde se lee y se revisa antes de guardar.
- * Juntay no entra al buzón de nadie: solo ve lo que la persona le reenvía.
+ * Por esta vía Juntay no entra al buzón de nadie: solo ve lo que la persona le reenvía. Aparte, y
+ * solo si ella lo autoriza en Google, se leen una vez los avisos del último mes de su Gmail (gmail.js).
  *
  * Recepción con Resend: el dominio recibe el correo y avisa a POST /api/correo/entrante (evento
  * email.received, firmado). El aviso no trae el contenido: se pide a la API de Resend.
@@ -25,6 +27,8 @@ const API_URL = String(process.env.RESEND_API_URL || 'https://api.resend.com').r
 
 /** ¿Está configurada la recepción de correos? */
 export const MAIL_INBOX = Boolean(DOMAIN && WEBHOOK_SECRET && API_KEY)
+/** ¿Se ofrece leer el Gmail de la persona, una vez y con su permiso? (hace falta la lectura con Claude) */
+export const GMAIL_READ = Boolean(MAIL_INBOX && GMAIL_CLIENT_ID && AI_ENABLED)
 
 const MAX_MAILS = 60 // por persona, para que la lista no crezca sin fin
 const MAX_AUTO_DAY = 40 // correos que se leen solos por persona en un día; el resto espera en la lista
@@ -34,6 +38,8 @@ const MAX_BUNDLE = 300 // avisos que se toman de un lote
 const MAX_BUNDLE_DAY = 400 // avisos de lotes que se leen por persona en un día (cada uno es una lectura de Claude)
 const BUNDLE_DAYS = 70 // solo los últimos 2 meses (con margen): lo más antiguo no se lee
 const BUNDLE_WORKERS = 3 // lecturas a la vez
+const GMAIL_WORKERS = 4 // avisos de Gmail que se bajan a la vez
+const MAX_GMAIL_DAY = 4 // lecturas de Gmail por persona en un día
 const STALLED_MS = 15 * 60_000 // un lote que no avanza en este tiempo se interrumpió (p. ej. el servidor se reinició)
 const MAX_BODY = 20_000 // caracteres del texto que se guardan
 const MAX_MAIL_PHOTOS = 3 // imágenes adjuntas que pasan a Mis fotos
@@ -216,6 +222,19 @@ export function messageKey({ messageId, sender, subject, date, body }) {
 const oneLine = (value, max) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, max)
 const senderOf = (from) => (from?.address ? (from.name ? `${from.name} <${from.address}>` : from.address) : oneLine(from?.name, 200))
 
+/** Un aviso completo (como va adjunto en un lote o como lo entrega Gmail): lo que se lee de él y su clave. */
+async function noticeOf(raw) {
+  const inner = await PostalMime.parse(raw, { maxRfc822NestingDepth: 0 })
+  const date = Date.parse(inner.date || '')
+  const item = {
+    sender: senderOf(inner.from),
+    subject: oneLine(inner.subject, 200),
+    date: Number.isFinite(date) ? new Date(date).toISOString() : '',
+    body: (String(inner.text || '').trim() || htmlToText(inner.html)).slice(0, MAX_BODY),
+  }
+  return { ...item, key: messageKey({ ...item, messageId: inner.messageId }) }
+}
+
 /**
  * Los avisos que trae un reenvío de varios correos a la vez (Gmail y Outlook los mandan como
  * adjuntos message/rfc822). Se lee el correo original completo que guarda Resend, porque su lista
@@ -237,15 +256,7 @@ export async function bundleOf(mail) {
   const items = []
   for (const part of parts.slice(0, MAX_BUNDLE)) {
     try {
-      const inner = await PostalMime.parse(part.content, { maxRfc822NestingDepth: 0 })
-      const date = Date.parse(inner.date || '')
-      const item = {
-        sender: senderOf(inner.from),
-        subject: oneLine(inner.subject, 200),
-        date: Number.isFinite(date) ? new Date(date).toISOString() : '',
-        body: (String(inner.text || '').trim() || htmlToText(inner.html)).slice(0, MAX_BODY),
-      }
-      items.push({ ...item, key: messageKey({ ...item, messageId: inner.messageId }) })
+      items.push(await noticeOf(part.content))
     } catch {
       items.push(null) // no se pudo abrir: cuenta como fallido
     }
@@ -435,6 +446,44 @@ async function processBundle(id, items, onMail) {
   return `lote: ${stats.added} anotados, ${stats.merged} unidos, ${stats.none} sin pago, ${stats.repeated} repetidos, ${stats.old} antiguos, ${stats.failed} fallidos, ${stats.over} sobre el tope`
 }
 
+// ---------- lectura del Gmail, una vez y con permiso ----------
+
+/** ¿Hay una lectura de Gmail en curso para esta persona? */
+const gmailRunning = (userId) =>
+  pdb
+    .prepare("SELECT bundle FROM inbox_mails WHERE user_id = ? AND resend_id LIKE 'gmail:%' ORDER BY id DESC LIMIT 5")
+    .all(userId)
+    .some((row) => {
+      const state = bundleState(row.bundle)
+      return state && !state.finished && !state.stalled
+    })
+
+/**
+ * Baja los avisos de pago encontrados en el Gmail de la persona y los lee como un lote. El texto
+ * de cada aviso solo pasa por la memoria; al terminar (bien o mal) se suelta el permiso.
+ */
+async function readGmail(token, id, ids, onMail) {
+  try {
+    const items = []
+    const queue = [...ids]
+    const worker = async () => {
+      while (queue.length) {
+        const messageId = queue.shift()
+        try {
+          const raw = await gmailRaw(token, messageId)
+          items.push(raw ? await noticeOf(raw) : null)
+        } catch {
+          items.push(null) // no se pudo bajar o abrir: cuenta como fallido
+        }
+      }
+    }
+    await Promise.all(Array.from({ length: GMAIL_WORKERS }, worker))
+    return await processBundle(id, items, onMail)
+  } finally {
+    await gmailRevoke(token)
+  }
+}
+
 // ---------- API ----------
 
 // Lo que el programa de correo agrega al reenviar: no dice nada del pago.
@@ -532,7 +581,48 @@ export function mountCorreo(app, { requireUser, onMail }) {
     const address = addressOf(boxOf(req.user.id))
     const box = pdb.prepare('SELECT welcomed_at, welcome_answer FROM mail_boxes WHERE user_id = ?').get(req.user.id)
     // welcome: todavía no respondió la invitación a traer los pagos de los últimos 2 meses.
-    res.json({ enabled: true, auto, address, mails: rows.map(publicRow), max: MAX_MAILS, welcome: auto && !box?.welcomed_at, welcome_answer: box?.welcome_answer || '' })
+    // gmail: el cliente de Google con el que la app pide permiso para leer el último mes ('' si no se ofrece).
+    const gmail = auto && GMAIL_READ ? GMAIL_CLIENT_ID : ''
+    res.json({ enabled: true, auto, address, mails: rows.map(publicRow), max: MAX_MAILS, welcome: auto && !box?.welcomed_at, welcome_answer: box?.welcome_answer || '', gmail, gmail_days: GMAIL_DAYS })
+  })
+
+  // La persona autorizó en Google leer su Gmail y la app manda la llave (dura una hora y no se guarda).
+  // Se buscan los avisos de pago del último mes y se leen como una importación, que aparece en la lista.
+  app.post('/api/correo/gmail', requireUser, async (req, res) => {
+    if (!GMAIL_READ || !onMail) return res.status(404).json({ error: 'La lectura de Gmail no está activa' })
+    const token = String(req.body?.access_token || '')
+    if (gmailRunning(req.user.id)) return res.status(409).json({ error: 'Ya se está leyendo tu Gmail. Espera a que termine.' })
+    const since = new Date(Date.now() - 86_400_000).toISOString()
+    if (pdb.prepare("SELECT COUNT(*) AS n FROM inbox_mails WHERE user_id = ? AND resend_id LIKE 'gmail:%' AND created_at >= ?").get(req.user.id, since).n >= MAX_GMAIL_DAY) {
+      return res.status(429).json({ error: 'Ya leíste tu Gmail varias veces hoy. Vuelve a intentarlo mañana.' })
+    }
+    if (!(await gmailTokenOk(token))) return res.status(401).json({ error: 'Google no confirmó el permiso. Vuelve a intentarlo.' })
+    let ids
+    try {
+      ids = await gmailNoticeIds(token, MAX_BUNDLE)
+    } catch (err) {
+      console.error('[correo] no se pudo buscar en Gmail:', err?.message || err)
+      await gmailRevoke(token)
+      return res.status(502).json({ error: 'No se pudo leer tu Gmail. Vuelve a intentarlo en un momento.' })
+    }
+    if (!ids.length) {
+      await gmailRevoke(token)
+      return res.json({ id: null, total: 0 })
+    }
+    if (!makeRoom(req.user.id)) {
+      await gmailRevoke(token)
+      return res.status(409).json({ error: 'Tu lista de correos está llena. Quita algunos y vuelve a intentarlo.' })
+    }
+    const stats = JSON.stringify({ ...emptyStats(ids.length), source: 'gmail' })
+    const id = Number(
+      pdb
+        .prepare("INSERT INTO inbox_mails (user_id, resend_id, sender, subject, body, auto, bundle, created_at) VALUES (?, ?, 'Tu Gmail', ?, '', 'lote', ?, ?)")
+        .run(req.user.id, `gmail:${crypto.randomUUID()}`, `Avisos de pago de los últimos ${GMAIL_DAYS} días`, stats, nowIso()).lastInsertRowid,
+    )
+    res.status(202).json({ id, total: ids.length })
+    readGmail(token, id, ids, onMail)
+      .then((result) => console.log(`[correo] Gmail ${id}: ${result}`))
+      .catch((err) => console.error('[correo] no se pudo leer el Gmail:', err?.message || err))
   })
 
   // La respuesta a la bienvenida: 'si' (trae sus pagos y deja la regla de reenvío) o 'no' (ahora no).

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { platform } from '../api'
 import { Brand } from '../components/brand'
 import { Icon } from '../components/ui'
 import '../landing.css'
@@ -223,6 +224,20 @@ export function Landing({ onEnter, login }: { onEnter: () => void; login: ReactN
   // Se elige una vez, al abrir: el celular parado usa las fotos paradas.
   const [HERO] = useState(() => (window.matchMedia('(max-aspect-ratio: 1/1)').matches ? HERO_TALL : HERO_WIDE))
   const [shot, setShot] = useState(0)
+  // ¿Se ofrece conectar Gmail para leer el último mes? De eso depende lo que se promete sobre el buzón.
+  const [gmailRead, setGmailRead] = useState(false)
+  useEffect(() => {
+    let alive = true
+    platform
+      .config()
+      .then((config) => {
+        if (alive) setGmailRead(Boolean(config.gmailRead))
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [])
   const [pick, setPick] = useState(0)
   const source = SOURCES[pick]
 
@@ -250,9 +265,10 @@ export function Landing({ onEnter, login }: { onEnter: () => void; login: ReactN
       },
       { rootMargin: '0px 0px -8% 0px' },
     )
-    node.querySelectorAll('[data-rise]').forEach((part) => seen.observe(part))
+    // Lo que ya entró no se vuelve a esconder; al saber si se ofrece Gmail aparece un bloque nuevo.
+    node.querySelectorAll('[data-rise]:not(.is-in)').forEach((part) => seen.observe(part))
     return () => seen.disconnect()
-  }, [])
+  }, [gmailRead])
 
   const scrollTo = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   const enterAt = (hash: string) => {
@@ -505,7 +521,15 @@ export function Landing({ onEnter, login }: { onEnter: () => void; login: ReactN
           <div className="lp-safe-panel">
             <div className="lp-safe-left">
               <h2 id="lp-safe-h" data-rise>
-                No entramos <br />a tu buzón
+                {gmailRead ? (
+                  <>
+                    Tu correo, <br />con tu permiso
+                  </>
+                ) : (
+                  <>
+                    No entramos <br />a tu buzón
+                  </>
+                )}
               </h2>
               <div className="lp-safe-photo" data-rise>
                 <Zz className="is-top" />
@@ -515,8 +539,20 @@ export function Landing({ onEnter, login }: { onEnter: () => void; login: ReactN
             <div className="lp-safe-right">
               <div data-rise>
                 <h3>Tú eliges qué llega</h3>
-                <p>Gmail u Outlook le reenvían a Juntay solo los avisos de pago que tú eliges, con una regla que creas una vez. Juntay no entra a tu buzón ni lee lo demás.</p>
+                <p>
+                  Gmail u Outlook le reenvían a Juntay solo los avisos de pago que tú eliges, con una regla que creas una vez.{' '}
+                  {gmailRead ? 'Por esa vía Juntay no entra a tu buzón.' : 'Juntay no entra a tu buzón ni lee lo demás.'}
+                </p>
               </div>
+              {gmailRead ? (
+                <div data-rise>
+                  <h3>Tu último mes, una sola vez</h3>
+                  <p>
+                    Si quieres, conectas tu Gmail: Juntay busca solo los avisos de pago de los últimos 31 días, los anota y suelta el permiso. No guarda la llave de tu correo ni el texto
+                    de los avisos.
+                  </p>
+                </div>
+              ) : null}
               <div data-rise>
                 <h3>Sin claves del banco</h3>
                 <p>Nunca te pedimos la clave de tu banco, de Yape ni de tu correo, tampoco para conectarlo. Juntay no mueve plata: solo anota lo que ya pagaste o te pagaron.</p>

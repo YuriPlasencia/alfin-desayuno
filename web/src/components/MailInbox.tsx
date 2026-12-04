@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { correo } from '../api'
 import { soles } from '../lib/format'
-import { IMPORT_EVENT, goToFinanzas, openEntryInFinanzas, openMailImport, sendInboxMailToFinanzas, takeMailImport } from '../lib/shared'
+import { GMAIL_CANCELLED, prepareGmail } from '../lib/gmail'
+import { IMPORT_EVENT, MAIL_EVENT, goToFinanzas, openEntryInFinanzas, openMailImport, openMailInbox, sendInboxMailToFinanzas, takeMailImport, takeMailOpen } from '../lib/shared'
 import type { InboxMail, MailBundle } from '../types'
 import { Button, Icon, Modal } from './ui'
 
@@ -164,28 +165,101 @@ function ImportGuide({ address }: { address: string }) {
   )
 }
 
+const countMails = (total: number) => `${total} ${total === 1 ? 'correo' : 'correos'}`
+/** El nombre de una importación: llegó reenviada o se leyó del Gmail de la persona. */
+const bundleTitle = (bundle: MailBundle) => (bundle.source === 'gmail' ? `Lectura de tu Gmail: ${countMails(bundle.total)}` : `Importación de ${countMails(bundle.total)}`)
+
 /** Cómo va la lectura de un lote, en una línea. */
 function bundleLine(bundle: MailBundle) {
   const read = bundle.added + bundle.merged
-  if (bundle.stalled) return `Se interrumpió en ${bundle.done} de ${bundle.total}. Reenvíalo y sigue donde se quedó.`
+  if (bundle.stalled) return `Se interrumpió en ${bundle.done} de ${bundle.total}. ${bundle.source === 'gmail' ? 'Conecta tu Gmail otra vez' : 'Reenvíalo'} y sigue donde se quedó.`
   if (!bundle.finished) return `Leyendo ${bundle.done} de ${bundle.total}…`
   return read ? `${read} ${read === 1 ? 'pago anotado' : 'pagos anotados'} de ${bundle.total} ${bundle.total === 1 ? 'correo' : 'correos'}` : `Sin pagos nuevos en ${bundle.total} correos`
 }
 
 /**
- * La invitación que aparece una vez, al entrar: traer los pagos de los últimos 2 meses y dejar la
- * regla para los que lleguen. Nada se lee sin que la persona reenvíe sus correos: el «sí» solo abre
- * la guía. No aparece si el servidor no recibe correos o no los lee solo.
+ * «Conectar mi Gmail»: Google pide permiso para ver el correo y Juntay busca, una sola vez, los
+ * avisos de pago de los últimos días. La llave que entrega Google va al servidor, que la suelta al
+ * terminar; aquí no se guarda. onStarted: ya empezó la lectura (aparece en la lista como importación).
+ */
+function GmailConnect({ clientId, days, onStarted }: { clientId: string; days: number; onStarted: () => void }) {
+  const ask = useRef<(() => Promise<string>) | null>(null)
+  const [state, setState] = useState<'loading' | 'ready' | 'failed' | 'asking' | 'sending'>('loading')
+  const [note, setNote] = useState<{ text: string; error: boolean } | null>(null)
+  useEffect(() => {
+    let alive = true
+    prepareGmail(clientId)
+      .then((request) => {
+        if (!alive) return
+        ask.current = request
+        setState('ready')
+      })
+      .catch(() => {
+        if (alive) setState('failed')
+      })
+    return () => {
+      alive = false
+    }
+  }, [clientId])
+
+  const connect = async () => {
+    if (!ask.current) return
+    setNote(null)
+    setState('asking')
+    try {
+      // La ventana de Google se abre aquí mismo, dentro del toque: después el navegador la bloquearía.
+      const token = await ask.current()
+      setState('sending')
+      const result = await correo.gmail(token)
+      if (result.total) onStarted()
+      else setNote({ text: `No hay avisos de pago de los últimos ${days} días en ese Gmail. Si los recibes en otro correo, reenvíalos a tu dirección de Juntay.`, error: false })
+    } catch (err) {
+      const text = err instanceof Error ? err.message : ''
+      if (text !== GMAIL_CANCELLED) setNote({ text: text || 'No se pudo conectar tu Gmail', error: true })
+    } finally {
+      setState('ready')
+    }
+  }
+
+  return (
+    <>
+      <Button icon="mail" disabled={state !== 'ready'} onClick={() => void connect()}>
+        {state === 'asking' ? 'Esperando a Google…' : state === 'sending' ? 'Buscando tus avisos…' : 'Conectar mi Gmail'}
+      </Button>
+      {state === 'failed' ? (
+        <p className="gate-error" role="alert">
+          No se pudo cargar Google. Revisa tu conexión y vuelve a abrir esta pantalla.
+        </p>
+      ) : note ? (
+        <p className={note.error ? 'gate-error' : 'small'} role={note.error ? 'alert' : 'status'}>
+          {note.text}
+        </p>
+      ) : null}
+      <p className="small muted">
+        Estamos en piloto: Google avisa que todavía no verificó a Juntay. Para seguir, toca «Configuración avanzada» y luego «Ir a Juntay».
+      </p>
+    </>
+  )
+}
+
+/**
+ * La invitación que aparece una vez, al entrar: traer los pagos que ya están en el correo y dejar
+ * la regla para los que lleguen. Nada se lee sin que la persona lo autorice en Google o reenvíe sus
+ * correos. No aparece si el servidor no recibe correos o no los lee solo.
  */
 export function MailWelcome() {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
+  // Si el servidor ofrece leer Gmail: el cliente de Google y cuántos días se leen.
+  const [gmail, setGmail] = useState<{ clientId: string; days: number } | null>(null)
   useEffect(() => {
     let alive = true
     correo
       .list()
       .then((result) => {
-        if (alive && result.enabled && result.welcome) setOpen(true)
+        if (!alive || !result.enabled || !result.welcome) return
+        if (result.gmail) setGmail({ clientId: result.gmail, days: result.gmail_days || 31 })
+        setOpen(true)
       })
       .catch(() => {})
     return () => {
@@ -200,8 +274,46 @@ export function MailWelcome() {
     setBusy(false)
     if (value === 'si') openMailImport()
   }
+  // Ya empezó la lectura de su Gmail: la invitación queda respondida y se muestra cómo avanza.
+  const started = async () => {
+    await correo.welcome('si').catch(() => {})
+    setOpen(false)
+    openMailInbox()
+  }
 
   if (!open) return null
+  if (gmail) {
+    return (
+      <Modal open onClose={() => void answer('no')} title="Tus pagos, anotados solos" description="Con los correos de tu banco, Yape o Plin">
+        <div className="mail-welcome">
+          <ol className="steps-list mail-steps">
+            <li>
+              <strong>Tu último mes, con un toque.</strong> Das permiso en Google y Juntay busca en tu Gmail los avisos de pago de los últimos {gmail.days} días y anota cada uno
+              en tus finanzas.
+            </li>
+            <li>
+              <strong>De aquí en adelante.</strong> Creas una regla en tu correo y cada aviso nuevo llega y se anota solo. Tú solo confirmas que esté bien.
+            </li>
+          </ol>
+          <p className="small muted">
+            Juntay lee tu Gmail una sola vez, solo busca avisos de pago y suelta el permiso al terminar: no guarda la llave de tu correo ni el texto de los avisos. ¿Usas Outlook o
+            prefieres no dar permiso? Reenvía tú los avisos.
+          </p>
+          <div className="mail-gmail">
+            <GmailConnect clientId={gmail.clientId} days={gmail.days} onStarted={() => void started()} />
+          </div>
+          <div className="btn-group">
+            <Button variant="soft" disabled={busy} onClick={() => void answer('si')}>
+              Prefiero reenviarlos
+            </Button>
+            <Button variant="ghost" disabled={busy} onClick={() => void answer('no')}>
+              Ahora no
+            </Button>
+          </div>
+        </div>
+      </Modal>
+    )
+  }
   return (
     <Modal open onClose={() => void answer('no')} title="Tus pagos, anotados solos" description="Con los correos de tu banco, Yape o Plin">
       <div className="mail-welcome">
@@ -235,9 +347,9 @@ export function MailWelcome() {
  * de Yape o Plin o el recibo de un delivery, y desde aquí lo lleva a Mis finanzas. Juntay no entra
  * a su buzón: solo ve lo que ella reenvía. No aparece si el servidor no recibe correos.
  */
-export function MailInbox() {
+export function MailInbox({ onImported }: { onImported?: () => void }) {
   // auto: el servidor lee y anota solo cada correo que llega.
-  const [box, setBox] = useState<{ address: string; auto: boolean; mails: InboxMail[] } | null>(null)
+  const [box, setBox] = useState<{ address: string; auto: boolean; mails: InboxMail[]; gmail: string; gmailDays: number } | null>(null)
   const [shown, setShown] = useState(false)
   const [loading, setLoading] = useState(false)
   const [guideOpen, setGuideOpen] = useState(false)
@@ -258,7 +370,7 @@ export function MailInbox() {
       .list()
       .then((result) => {
         if (!result.enabled) return
-        setBox({ address: result.address, auto: result.auto, mails: result.mails })
+        setBox({ address: result.address, auto: result.auto, mails: result.mails, gmail: result.gmail || '', gmailDays: result.gmail_days || 31 })
         if (firstLoad.current && result.auto && result.welcome_answer === 'si' && !result.mails.some((mail) => mail.bundle)) {
           setShown(true)
           setImportOpen(true)
@@ -285,6 +397,22 @@ export function MailInbox() {
     return () => window.removeEventListener(IMPORT_EVENT, openImport)
   }, [box !== null])
 
+  // Empezó una lectura de Gmail: se trae la lista y, por si ya terminó (pocos avisos se leen en
+  // segundos), también los movimientos. Si sigue leyendo, se traen de nuevo cuando acabe.
+  const started = () => void load().then(() => onImported?.())
+  // Empezó desde la bienvenida: la lista se despliega para ver cómo avanza.
+  useEffect(() => {
+    const openList = () => {
+      if (!takeMailOpen()) return
+      setShown(true)
+      started()
+      window.setTimeout(() => sectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 200)
+    }
+    openList()
+    window.addEventListener(MAIL_EVENT, openList)
+    return () => window.removeEventListener(MAIL_EVENT, openList)
+  }, [box !== null, load])
+
   // Mientras se lee una importación, la lista se actualiza sola.
   const reading = Boolean(box?.mails.some((mail) => mail.bundle && !mail.bundle.finished && !mail.bundle.stalled))
   useEffect(() => {
@@ -292,6 +420,12 @@ export function MailInbox() {
     const timer = window.setInterval(() => void load(), 5000)
     return () => window.clearInterval(timer)
   }, [reading, load])
+  // Al terminar de leerse, sus pagos ya están en Mis finanzas: la pantalla los trae sin recargar.
+  const wasReading = useRef(false)
+  useEffect(() => {
+    if (wasReading.current && !reading) onImported?.()
+    wasReading.current = reading
+  }, [reading, onImported])
 
   // El código de Gmail más reciente; cuando llega, la guía se abre sola en su paso.
   const confirm = box?.mails.find((mail) => mail.confirm)?.confirm ?? null
@@ -309,7 +443,7 @@ export function MailInbox() {
   const pending = payments.filter((mail) => !mail.finanzas_at && mail.auto !== 'sin pago' && mail.auto !== 'lote').length
   const total = box.mails.length
   const onlyCode = Boolean(confirm) && !payments.length
-  const hint = !total ? 'Reenvía los de tu banco, Yape o delivery' : onlyCode ? 'Llegó el código de Gmail' : pending ? `${pending} por revisar` : total === 1 ? '1 correo guardado' : `${total} correos guardados`
+  const hint = !total ? (box.gmail ? 'Conecta tu Gmail o reenvía tus avisos' : 'Reenvía los de tu banco, Yape o delivery') : onlyCode ? 'Llegó el código de Gmail' : pending ? `${pending} por revisar` : total === 1 ? '1 correo guardado' : `${total} correos guardados`
 
   const renew = async () => {
     setBusy(true)
@@ -341,6 +475,18 @@ export function MailInbox() {
       {shown ? (
         <div id="correos-lista" className="mail-panel">
           <div className="mail-how">
+            {box.gmail ? (
+              <div className="mail-confirm mail-gmail">
+                <p>
+                  <strong>Trae los pagos de tu último mes desde Gmail</strong>
+                </p>
+                <p className="small">
+                  Das permiso en Google y Juntay busca los avisos de pago de los últimos {box.gmailDays} días, anota cada uno en tus finanzas y suelta el permiso al terminar. No
+                  guarda la llave de tu correo ni el texto de los avisos.
+                </p>
+                <GmailConnect clientId={box.gmail} days={box.gmailDays} onStarted={started} />
+              </div>
+            ) : null}
             <p className="small">
               Reenvía a esta dirección el correo de un pago: el aviso de tu banco, la constancia de Yape o Plin, el recibo de un delivery.{' '}
               {box.auto ? 'Juntay lo lee y lo anota solo en tus finanzas; tú solo confirmas que esté bien. ' : ''}Juntay solo ve lo que tú le reenvías.
@@ -353,7 +499,7 @@ export function MailInbox() {
             ) : null}
             {box.auto ? (
               <details className="mail-help small" open={importOpen} onToggle={(event) => setImportOpen(event.currentTarget.open)}>
-                <summary>Traer los pagos de los últimos 2 meses</summary>
+                <summary>{box.gmail ? 'Traer los últimos 2 meses reenviándolos (también desde Outlook)' : 'Traer los pagos de los últimos 2 meses'}</summary>
                 <ImportGuide address={box.address} />
               </details>
             ) : null}
@@ -405,7 +551,7 @@ export function MailInbox() {
                 <li key={mail.id}>
                   <button className="mail-row" onClick={() => setOpenId(mail.id)}>
                     <span className="mail-row-text">
-                      <strong>{mail.bundle ? `Importación de ${mail.bundle.total} ${mail.bundle.total === 1 ? 'correo' : 'correos'}` : mail.subject || 'Sin asunto'}</strong>
+                      <strong>{mail.bundle ? bundleTitle(mail.bundle) : mail.subject || 'Sin asunto'}</strong>
                       <span className="small muted">
                         {mail.sender} · {when(mail.created_at)}
                       </span>
@@ -459,6 +605,8 @@ export function MailInbox() {
 
 /** Qué pasó con cada correo de una importación. */
 function BundleSummary({ bundle }: { bundle: MailBundle }) {
+  // Cómo intentarlo otra vez: reenviando el lote o conectando el Gmail de nuevo.
+  const gmail = bundle.source === 'gmail'
   // [cuántos, si es uno, si son varios]
   const rows: [number, string, string][] = [
     [bundle.added, 'pago anotado, por revisar en tus finanzas', 'pagos anotados, por revisar en tus finanzas'],
@@ -466,8 +614,12 @@ function BundleSummary({ bundle }: { bundle: MailBundle }) {
     [bundle.none, 'no era un pago', 'no eran un pago'],
     [bundle.repeated, 'ya se había leído antes', 'ya se habían leído antes'],
     [bundle.old, 'es de hace más de 2 meses: no se leyó', 'son de hace más de 2 meses: no se leyeron'],
-    [bundle.over, 'pasó el tope de lectura: reenvíalo mañana', 'pasaron el tope de lectura: reenvíalos mañana'],
-    [bundle.failed, 'no se pudo leer: reenvíalo para intentarlo otra vez', 'no se pudieron leer: reenvíalos para intentarlo otra vez'],
+    [bundle.over, `pasó el tope de lectura: ${gmail ? 'conecta tu Gmail mañana' : 'reenvíalo mañana'}`, `pasaron el tope de lectura: ${gmail ? 'conecta tu Gmail mañana' : 'reenvíalos mañana'}`],
+    [
+      bundle.failed,
+      `no se pudo leer: ${gmail ? 'conecta tu Gmail otra vez para intentarlo' : 'reenvíalo para intentarlo otra vez'}`,
+      `no se pudieron leer: ${gmail ? 'conecta tu Gmail otra vez para intentarlo' : 'reenvíalos para intentarlo otra vez'}`,
+    ],
   ]
   return (
     <div className="mail-confirm">
@@ -538,7 +690,7 @@ function MailActions({ mail, onClose, onRemoved }: { mail: InboxMail; onClose: (
   const entry = mail.entry
 
   return (
-    <Modal open onClose={onClose} title={bundle ? `Importación de ${bundle.total} ${bundle.total === 1 ? 'correo' : 'correos'}` : mail.subject || 'Sin asunto'} description={`De ${mail.sender} · ${when(mail.created_at)}`}>
+    <Modal open onClose={onClose} title={bundle ? bundleTitle(bundle) : mail.subject || 'Sin asunto'} description={`De ${mail.sender} · ${when(mail.created_at)}`}>
       <div className="photo-actions">
         {mail.confirm ? (
           <div className="mail-confirm">
