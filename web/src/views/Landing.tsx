@@ -6,20 +6,20 @@ import '../landing.css'
 /**
  * Portada sin sesión. La idea: Juntay viene de «juntar»; el borde en zigzag de una boleta es la
  * única forma de la página (el filo de la foto, los papeles, las bandas, las viñetas).
- * Las fotos son de mercados del Perú (CC BY, con su crédito al pie): muestran el mundo de donde
- * salen las boletas, no a clientes de Juntay. Los montos y comercios son ejemplos.
+ * Las fotos son propias de Juntay (carpeta /portada): no llevan crédito de terceros.
+ * Los montos y comercios son ejemplos.
  */
 
-const HERO = [
-  { src: '/portada/mdosurquillo-8-of-75.jpg', alt: 'La balanza de un puesto de frutas en el mercado de Surquillo, en Lima', width: 1024, height: 683 },
-  { src: '/portada/mercado-surquillo-1-lima-pe.jpg', alt: 'Puestos de fruta dentro del Mercado N.º 1 de Surquillo, en Lima', width: 1280, height: 960 },
-  { src: '/portada/mercado-frutas-en-cuzco.jpg', alt: 'Un pasillo de puestos de fruta en un mercado de Cusco', width: 1280, height: 852 },
+type Photo = { src: string; alt: string; width: number; height: number }
+/** La foto principal: echadas para pantallas anchas, paradas para el celular. */
+const HERO_WIDE: Photo[] = [
+  { src: '/portada/muros-de-piedra.jpg', alt: 'Muros de piedra de una ciudadela antigua en lo alto de la montaña, bajo la neblina', width: 1159, height: 869 },
+  { src: '/portada/flor-rosada.jpg', alt: 'Una flor rosada entre hojas grandes, con el campo y el cielo al fondo', width: 1159, height: 869 },
 ]
-
-const CREDITS = [
-  { title: 'MdoSurquillo (8, 24 y 33 de 75)', by: 'luisjordan', license: 'CC BY 2.0', href: 'https://www.flickr.com/photos/145923946@N05/40035966211', via: 'Flickr' },
-  { title: 'Mercado Surquillo 1 Lima PE', by: 'Miguel Angel Chong', license: 'CC BY 3.0', href: 'https://commons.wikimedia.org/w/index.php?curid=32710149', via: 'Wikimedia Commons' },
-  { title: 'Mercado frutas en cuzco', by: 'Kuruman', license: 'CC BY 2.0', href: 'https://commons.wikimedia.org/wiki/File:Mercado_frutas_en_cuzco.jpg', via: 'Wikimedia Commons' },
+const HERO_TALL: Photo[] = [
+  { src: '/portada/piedras-apiladas.jpg', alt: 'Una torre de piedras apiladas una sobre otra en un paisaje seco de altura', width: 651, height: 869 },
+  { src: '/portada/flores-coral.jpg', alt: 'Racimos de flores color coral bajo un cielo azul', width: 651, height: 869 },
+  { src: '/portada/heliconia.jpg', alt: 'Una heliconia roja y amarilla colgando entre hojas de selva', width: 651, height: 869 },
 ]
 
 type Source = {
@@ -220,18 +220,20 @@ function Paper({ source }: { source: Source }) {
 
 export function Landing({ onEnter, login }: { onEnter: () => void; login: ReactNode }) {
   const root = useRef<HTMLDivElement>(null)
+  // Se elige una vez, al abrir: el celular parado usa las fotos paradas.
+  const [HERO] = useState(() => (window.matchMedia('(max-aspect-ratio: 1/1)').matches ? HERO_TALL : HERO_WIDE))
   const [shot, setShot] = useState(0)
   const [pick, setPick] = useState(0)
   const source = SOURCES[pick]
 
-  // La foto principal cambia despacio, como la luz de un mercado; quieta si se pidió menos movimiento.
+  // La foto principal cambia despacio; quieta si se pidió menos movimiento.
   useEffect(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
     const timer = window.setInterval(() => {
       if (!document.hidden) setShot((current) => (current + 1) % HERO.length)
     }, 6500)
     return () => window.clearInterval(timer)
-  }, [])
+  }, [HERO])
 
   // Cada parte entra una vez, al llegar a ella. Sin esto (o sin script) todo se ve desde el inicio.
   useEffect(() => {
@@ -491,10 +493,10 @@ export function Landing({ onEnter, login }: { onEnter: () => void; login: ReactN
           </article>
 
           <article className="lp-tile is-small is-photo" data-rise>
-            <img src="/portada/mdosurquillo-24-of-75.jpg" alt="Racimos de plátanos colgados en un puesto del mercado de Surquillo" width={1024} height={683} loading="lazy" decoding="async" />
+            <img src="/portada/arbol-en-flor.jpg" alt="Ramas de un árbol con flores amarillas" width={651} height={869} loading="lazy" decoding="async" />
             <div className="lp-cap">
               <h3>En soles</h3>
-              <p>Hecho para las boletas de aquí.</p>
+              <p>Hecho en el Perú, para las boletas de aquí.</p>
             </div>
           </article>
         </section>
@@ -507,7 +509,7 @@ export function Landing({ onEnter, login }: { onEnter: () => void; login: ReactN
               </h2>
               <div className="lp-safe-photo" data-rise>
                 <Zz className="is-top" />
-                <img src="/portada/mdosurquillo-33-of-75.jpg" alt="Papayas, paltas y piñas en los estantes turquesa de un puesto del mercado de Surquillo" width={1024} height={683} loading="lazy" decoding="async" />
+                <img src="/portada/flor-amarilla.jpg" alt="Una flor amarilla en forma de campana, con gotas de lluvia en la rama" width={651} height={869} loading="lazy" decoding="async" />
               </div>
             </div>
             <div className="lp-safe-right">
@@ -578,21 +580,9 @@ export function Landing({ onEnter, login }: { onEnter: () => void; login: ReactN
             <a href="/terminos">Términos y condiciones</a>
             <a href="/privacidad">Política de privacidad</a>
           </nav>
-          <p className="lp-credits">
-            Fotos de mercados de Lima y Cusco, de sus autores; no son clientes ni locales de Juntay.{' '}
-            {CREDITS.map((credit, index) => (
-              <span key={credit.href}>
-                {index ? ' · ' : ''}
-                <a href={credit.href} rel="noreferrer">
-                  «{credit.title}»
-                </a>{' '}
-                de {credit.by}, {credit.license}, vía {credit.via}
-              </span>
-            ))}
-            . Los comercios, personas y montos de esta página son ejemplos.
-          </p>
+          <p className="lp-credits">Las fotos de esta página son de Juntay. Los comercios, personas y montos que aparecen son ejemplos.</p>
         </div>
-        <p className="lp-copy">© 2026 Juntay</p>
+        <p className="lp-copy">© 2026 Juntay. Textos, diseño y fotos propios.</p>
       </footer>
     </div>
   )
