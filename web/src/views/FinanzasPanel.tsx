@@ -1,3 +1,4 @@
+import { CategoryArt, type ArtKind } from '../components/CategoryArt'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { finanzas } from '../api'
 import { EmptyState, Icon, Input } from '../components/ui'
@@ -55,6 +56,7 @@ export function RankBars({
   active,
   onPick,
   limit = 8,
+  art,
 }: {
   title: string
   hint?: string
@@ -62,6 +64,8 @@ export function RankBars({
   active?: string | null
   onPick?: (key: string) => void
   limit?: number
+  /** Si las filas son categorías o tipos de producto: cada una lleva su imagen. */
+  art?: ArtKind
 }) {
   const [all, setAll] = useState(false)
   if (!rows.length) return null
@@ -80,7 +84,10 @@ export function RankBars({
           const tip = `${label}: ${soles(value)} (${share.toFixed(1)}% del total)`
           const body = (
             <>
-              <span className="fin-rank-label">{label}</span>
+              <span className={`fin-rank-label ${art ? 'has-art' : ''}`}>
+                {art ? <CategoryArt name={label} kind={art} size={26} /> : null}
+                <span>{label}</span>
+              </span>
               <span className="fin-rank-track" aria-hidden="true">
                 <i style={{ width: `${Math.max(2, (value / max) * 100)}%` }} />
               </span>
@@ -434,8 +441,8 @@ export function FinanzasPanel({ month, onGo }: { month: string; onGo: (tab: 'ing
                 active={brand}
                 onPick={toggle(brand, setBrand)}
               />
-              <RankBars title={brand ? `Supermercado en ${brand}, por rubro` : 'Supermercado por rubro'} hint="Toca un rubro para filtrar" rows={view.rubroRows} active={rubro} onPick={toggle(rubro, setRubro)} />
-              {!q && !rubro ? <RankBars title={brand ? `Categorías en ${brand}` : 'Gasto por categoría'} rows={view.categoryRows} /> : null}
+              <RankBars title={brand ? `Supermercado en ${brand}, por rubro` : 'Supermercado por rubro'} hint="Toca un rubro para filtrar" rows={view.rubroRows} active={rubro} onPick={toggle(rubro, setRubro)} art="gasto" />
+              {!q && !rubro ? <RankBars title={brand ? `Categorías en ${brand}` : 'Gasto por categoría'} rows={view.categoryRows} art="gasto" /> : null}
               {!q && !rubro ? <RankBars title={brand ? `De qué cuenta salió en ${brand}` : 'De qué cuenta salió'} rows={view.accountRows} /> : null}
               {q && view.avgByBrand.length ? (
                 <section className="card fin-panel-card">

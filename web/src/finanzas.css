@@ -37,10 +37,186 @@
   color: var(--red);
 }
 
-.fin-home-sum > .link-btn {
-  grid-column: 1 / -1;
-  justify-self: start;
-  margin-top: 8px;
+/* ---------- una imagen por tipo de gasto (components/CategoryArt.tsx) ---------- */
+
+.cat-art {
+  display: inline-grid;
+  flex: none;
+  border-radius: 30%;
+  overflow: hidden;
+  vertical-align: middle;
+}
+
+.cat-art svg {
+  display: block;
+}
+
+/* En qué se fue el mes: una tarjeta por tipo, con su imagen, el monto y cuánto pesa. */
+.fin-cats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(212px, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fin-cats li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--board);
+  box-shadow: var(--shadow);
+  animation: fin-cat-in 420ms var(--ease-out) both;
+}
+
+.fin-cats li:nth-child(2) { animation-delay: 50ms; }
+.fin-cats li:nth-child(3) { animation-delay: 100ms; }
+.fin-cats li:nth-child(4) { animation-delay: 150ms; }
+.fin-cats li:nth-child(5) { animation-delay: 200ms; }
+.fin-cats li:nth-child(6) { animation-delay: 250ms; }
+
+@keyframes fin-cat-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.fin-cat-text {
+  display: grid;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+}
+
+.fin-cat-name {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fin-cat-text strong {
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.fin-cat-track {
+  height: 6px;
+  margin-top: 5px;
+  border-radius: 999px;
+  background: var(--well);
+  overflow: hidden;
+}
+
+.fin-cat-track i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+}
+
+.fin-cat-share {
+  align-self: start;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Mes sin gastos: los tipos, como muestra de lo que viene. */
+.fin-cats-empty {
+  display: grid;
+  gap: 14px;
+  padding: 18px 16px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--board);
+  box-shadow: var(--shadow);
+}
+
+.fin-cats-empty ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 14px 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fin-cats-empty li {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.fin-cats-empty p {
+  margin: 0;
+  text-align: center;
+}
+
+.fin-cat-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fin-group-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fin-cats li {
+    animation: none;
+  }
+}
+
+/* Celular: dos tarjetas por fila, con la imagen arriba, para no empujar la cámara hacia abajo. */
+@media (max-width: 560px) {
+  .fin-cats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .fin-cats li {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: start;
+    gap: 8px 10px;
+    padding: 12px;
+  }
+
+  .fin-cats .cat-art {
+    width: 44px !important;
+    height: 44px !important;
+  }
+
+  .fin-cat-text {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .fin-cat-share {
+    justify-self: end;
+    align-self: center;
+  }
+
+  /* Si queda una sola al final, ocupa la fila entera. */
+  .fin-cats li:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
 }
 
 .fin-home-add {
@@ -634,6 +810,21 @@ button.fin-rank-row:focus-visible {
   white-space: nowrap;
 }
 
+.fin-rank-label.has-art {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fin-rank-label.has-art > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fin-rank-row:has(.has-art) {
+  grid-template-columns: minmax(132px, 200px) 1fr auto;
+}
+
 .fin-rank-track {
   height: 12px;
 }
@@ -761,7 +952,8 @@ button.fin-rank-row:focus-visible {
     grid-template-columns: 1fr;
   }
 
-  .fin-rank-row {
+  .fin-rank-row,
+  .fin-rank-row:has(.has-art) {
     grid-template-columns: 1fr auto;
   }
 

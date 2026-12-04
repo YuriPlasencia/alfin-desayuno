@@ -9,6 +9,7 @@ import { fileToDataUrl, readPdf } from '../lib/pdf'
 import { FINANZAS_EVENT, entryForFinanzas, inboxMailDocument, takeInboxMailForFinanzas, takeInboxPhotoForFinanzas } from '../lib/shared'
 import { PendingPhotosLink } from '../components/PhotoInbox'
 import type { EventSummary, FinDraft, FinEntry, FinKind, FinLine, FinState, InboxPhoto } from '../types'
+import { CategoryArt, categoryColor } from '../components/CategoryArt'
 import { FinanzasPanel, RankBars, shift } from './FinanzasPanel'
 import '../finanzas.css'
 
@@ -339,6 +340,57 @@ function FinHome({
     if (input) input.value = ''
     if (chosen) onScan(chosen)
   }
+  // En qué se fue el mes, por tipo de gasto: del que más pesa al que menos.
+  const byCategory = new Map<string, number>()
+  for (const e of state.entries) if (e.kind === 'gasto') byCategory.set(e.category || 'Otros', (byCategory.get(e.category || 'Otros') || 0) + e.amount)
+  const topCategories = [...byCategory].filter(([, total]) => total > 0).sort((a, b) => b[1] - a[1])
+
+  // Con gastos va arriba, junto al resumen; en un mes vacío baja, para que lo primero sea anotar.
+  const categories = (
+    <section className="fin-home-block">
+      <div className="fin-home-head">
+        <h2 className="section-title">{topCategories.length ? 'En qué se fue' : 'Tus gastos, por tipo'}</h2>
+        {topCategories.length ? (
+          <button type="button" className="link-btn small" onClick={() => onGo('panel')}>
+            Ver el panel
+          </button>
+        ) : null}
+      </div>
+      {topCategories.length ? (
+        <ul className="fin-cats">
+          {topCategories.slice(0, 6).map(([name, total]) => {
+            const share = spent > 0 ? (total / spent) * 100 : 0
+            return (
+              <li key={name}>
+                <CategoryArt name={name} size={52} />
+                <span className="fin-cat-text">
+                  <span className="fin-cat-name">{name}</span>
+                  <strong>{soles(total)}</strong>
+                  <span className="fin-cat-track" aria-hidden="true">
+                    <i style={{ width: `${Math.max(3, share)}%`, background: categoryColor(name) }} />
+                  </span>
+                </span>
+                <span className="fin-cat-share">{Math.round(share)}%</span>
+              </li>
+            )
+          })}
+        </ul>
+      ) : (
+        // Mes sin gastos: se muestran los tipos, para que se vea cómo se ordena lo que se anote.
+        <div className="fin-cats-empty">
+          <ul>
+            {state.catalog.gasto.map((name) => (
+              <li key={name}>
+                <CategoryArt name={name} size={46} />
+                <span>{name}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="small muted">Cada gasto que anotes aparece aquí con su imagen y cuánto pesa en tu mes.</p>
+        </div>
+      )}
+    </section>
+  )
 
   return (
     <div className="stack">
@@ -363,10 +415,9 @@ function FinHome({
             <strong>{moves}</strong>
           </div>
         )}
-        <button type="button" className="link-btn small" onClick={() => onGo('panel')}>
-          Ver en qué se fue →
-        </button>
       </section>
+
+      {topCategories.length ? categories : null}
 
       {pendingCount ? (
         <div className="fin-review" role="status">
@@ -418,6 +469,7 @@ function FinHome({
 
       <MailInbox />
       <PhotoInbox events={events} hero noCamera opened={sharedPhoto} />
+      {topCategories.length ? null : categories}
 
       <section className="fin-home-block">
         <div className="fin-home-head">
@@ -433,6 +485,7 @@ function FinHome({
             {recent.map((entry) => (
               <li key={entry.id}>
                 <button type="button" onClick={() => onOpen(entry)}>
+                  <CategoryArt name={entry.category} kind={entry.kind} size={40} />
                   <span className="fin-home-what">
                     <strong>{entry.merchant || entry.concept || entry.category}</strong>
                     <span className="small muted">
@@ -651,7 +704,12 @@ function EntryTable({ entries, isIncome, onOpen }: { entries: FinEntry[]; isInco
                   ) : null}
                   {isIncome && entry.lines.length ? <span className="small muted"> · {entry.lines.length} líneas</span> : null}
                 </td>
-                <td>{entry.category}</td>
+                <td>
+                  <span className="fin-cat-cell">
+                    <CategoryArt name={entry.category} kind={isIncome ? 'ingreso' : 'gasto'} size={26} />
+                    {entry.category}
+                  </span>
+                </td>
                 <td className="num">{soles(entry.amount)}</td>
               </tr>
             )
@@ -723,7 +781,7 @@ function ExpenseViews({ entries, onOpen }: { entries: FinEntry[]; onOpen: (entry
 
   return (
     <>
-      <RankBars title="En qué se fue este mes" hint="Por tipo de producto. Toca uno para ver qué compraste." rows={rows} active={tipo} onPick={pick} limit={6} />
+      <RankBars title="En qué se fue este mes" hint="Por tipo de producto. Toca uno para ver qué compraste." rows={rows} active={tipo} onPick={pick} limit={6} art="gasto" />
       <div className="fin-view-bar">
         <div className="segmented" role="tablist" aria-label="Cómo ver los gastos">
           <button role="tab" aria-selected={view === 'boletas'} className={view === 'boletas' ? 'is-active' : ''} onClick={() => { setView('boletas'); setTipo(null) }}>
@@ -746,7 +804,10 @@ function ExpenseViews({ entries, onOpen }: { entries: FinEntry[]; onOpen: (entry
           {shown.map((group) => (
             <section key={group.name} className="card table-card">
               <header className="fin-group-head">
-                <h2 className="section-title">{group.name}</h2>
+                <h2 className="section-title fin-group-name">
+                  <CategoryArt name={group.name} size={30} />
+                  {group.name}
+                </h2>
                 <span className="fin-group-total">
                   <strong>{soles(group.total)}</strong>
                   <span className="small muted">{total > 0 ? `${Math.round((group.total / total) * 100)}% del mes` : ''}</span>
