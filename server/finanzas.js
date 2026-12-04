@@ -4,6 +4,7 @@ import { AI_ENABLED, readWithClaude } from './ai.js'
 import { mailFor } from './correo.js'
 import { onInboxPhotoAdded } from './fotos.js'
 import { recognizeText } from './ocr.js'
+import { PERU_MERCHANTS } from './peru-catalog.js'
 import { notifyUser } from './realtime.js'
 import { recordRead } from './usage.js'
 
@@ -139,50 +140,41 @@ export function guessRubro(description) {
 }
 
 /*
- * Comercios conocidos: el nombre comercial a partir de palabras de la boleta o del RUC.
- * Así «SUPERMERCADOS PERUANOS S.A. … PLAZA VEA SAN MIGUEL» queda como «Plaza Vea» y se
- * puede comparar cuánto se gasta en cada tienda.
+ * Comercios conocidos en el Perú (ver peru-catalog.js): obtiene el nombre comercial limpio y su
+ * categoría a partir de palabras de la boleta/glosa, dominio del remitente o número de RUC.
  */
-const BRANDS = [
-  { brand: 'Plaza Vea', words: ['plaza vea', 'plazavea', 'supermercados peruanos'], ruc: ['20100070970'] },
-  { brand: 'Vivanda', words: ['vivanda'] },
-  { brand: 'Mass', words: ['tiendas mass', ' mass '] },
-  { brand: 'Tottus', words: ['tottus'], ruc: ['20508565934'] },
-  { brand: 'Wong', words: ['wong'] },
-  { brand: 'Metro', words: ['metro', 'cencosud'], ruc: ['20109072177'] },
-  { brand: 'Makro', words: ['makro'], ruc: ['20492092313'] },
-  { brand: 'Tambo', words: ['tambo'] },
-  { brand: 'Oxxo', words: ['oxxo'] },
-  { brand: 'Franco', words: ['supermercados franco', 'franco'] },
-  { brand: 'Inkafarma', words: ['inkafarma', 'inretail pharma'] },
-  { brand: 'Mifarma', words: ['mifarma'] },
-  { brand: 'Boticas Perú', words: ['boticas peru'] },
-  { brand: 'Sodimac', words: ['sodimac'] },
-  { brand: 'Promart', words: ['promart'] },
-  { brand: 'Saga Falabella', words: ['falabella'] },
-  { brand: 'Ripley', words: ['ripley'] },
-  { brand: 'Oechsle', words: ['oechsle'] },
-  { brand: 'Primax', words: ['primax'] },
-  { brand: 'Repsol', words: ['repsol'] },
-  { brand: 'Petroperú', words: ['petroperu'] },
-  { brand: 'Starbucks', words: ['starbucks'] },
-  { brand: 'KFC', words: ['kfc', 'kentucky'] },
-  { brand: 'Bembos', words: ['bembos'] },
-  { brand: 'Rappi', words: ['rappi'] },
-  { brand: 'PedidosYa', words: ['pedidosya', 'pedidos ya'] },
-  { brand: 'Uber Eats', words: ['uber eats', 'ubereats'] },
-  { brand: 'Uber', words: ['uber', 'uberbv', 'ubertrip', 'uberperu'] },
-  { brand: 'Cabify', words: ['cabify'] },
-  { brand: 'DiDi', words: [' didi ', 'didiglobal'] },
-]
+export function knownMerchantInfo(text) {
+  const raw = String(text || '')
+  const lower = raw.toLowerCase()
+  const plain = ` ${plainText(raw).replace(/[^a-z0-9*]+/g, ' ')} `
+  for (const item of PERU_MERCHANTS) {
+    if (
+      item.words?.some((w) => {
+        const cleanW = plainText(w).replace(/[^a-z0-9*]+/g, ' ').trim()
+        return cleanW && plain.includes(cleanW.includes(' ') || cleanW.includes('*') ? cleanW : ` ${cleanW} `)
+      })
+    ) {
+      return item
+    }
+  }
+  for (const item of PERU_MERCHANTS) {
+    if (item.domains?.some((d) => d && (lower.includes(`@${d}`) || lower.includes(`.${d}`)))) {
+      if (item.brand === 'Uber' && /\buber\s*eats\b/i.test(raw)) {
+        return PERU_MERCHANTS.find((m) => m.brand === 'Uber Eats') || item
+      }
+      return item
+    }
+  }
+  const digits = raw.replace(/\D+/g, ' ')
+  for (const item of PERU_MERCHANTS) {
+    if (item.ruc?.some((r) => digits.includes(r))) return item
+  }
+  return null
+}
 
-/** Nombre comercial de un texto (boleta completa o lo que escribió la persona). '' si no se reconoce. */
+/** Nombre comercial de un texto (boleta completa, correo o lo que escribió la persona). '' si no se reconoce. */
 export function knownBrand(text) {
-  const plain = ` ${plainText(text).replace(/[^a-z0-9]+/g, ' ')} `
-  for (const { brand, words } of BRANDS) if (words.some((w) => plain.includes(w.includes(' ') ? w : ` ${w} `))) return brand
-  const digits = String(text || '').replace(/\D+/g, ' ')
-  for (const { brand, ruc = [] } of BRANDS) if (ruc.some((r) => digits.includes(r))) return brand
-  return ''
+  return knownMerchantInfo(text)?.brand || ''
 }
 
 const CCI_BANKS = {
@@ -354,10 +346,13 @@ function firstLines(lines) {
   return lines.find((l) => /[a-z]{3,}/i.test(l) && !/\b(ruc|boleta|factura|ticket|r\.u\.c)\b/i.test(l)) || ''
 }
 
-/** Categoría de un gasto según el comercio; con cuatro productos o más, es una compra de supermercado. */
+/** Categoría de un gasto según el catálogo peruano o palabras clave; con 4+ productos, supermercado. */
 function categoryOf(merchant, items = 0) {
+  if (items >= 4) return 'Supermercado'
+  const info = knownMerchantInfo(merchant)
+  if (info?.category && GASTO_CATEGORIAS.includes(info.category)) return info.category
   const where = plainText(merchant)
-  return SUPERMARKETS.some((w) => where.includes(w)) || items >= 4
+  return SUPERMARKETS.some((w) => where.includes(w))
     ? 'Supermercado'
     : RESTAURANTS.some((w) => where.includes(w))
       ? 'Restaurantes y delivery'
@@ -506,12 +501,16 @@ function readMailWithClaude(text) {
   })
 }
 
-const MAIL_TOTAL_MONEY = /\btotal(?:\s+a\s+pagar|\s+pagado)?\s*[:\-]?\s*(?:S\/\.?|PEN)\s*(\d{1,6}(?:[.,]\d{3})*(?:[.,]\d{1,2})?)/i
-const MAIL_MONEY = /(?:S\/\.?|PEN)\s*(\d{1,6}(?:[.,]\d{3})*(?:[.,]\d{1,2})?)/i
-const NON_PAYMENT_MAIL = /\b(?:c[oó]digo de verificaci[oó]n|c[oó]digo de seguridad|clave din[aá]mica|token digital|inicio de sesi[oó]n|nuevo dispositivo|estado de cuenta|cambio de clave|recuperar contrase[ñn]a|forwarding-noreply)\b/i
+const MAIL_TOTAL_MONEY =
+  /\btotal\b(?:\s*(?:a\s+pagar|pagado|cobrado|del\s+viaje|del\s+pedido|de\s+la\s+compra))?[\s:\-()]*?(PEN|S\/\.?|USD|US\$)[\s\u00a0]*(\d{1,6}(?:[.,]\d{3})*(?:[.,]\d{1,2})?)/i
+const MAIL_MONEY = /(PEN|S\/\.?|USD|US\$)[\s\u00a0]*(\d{1,6}(?:[.,]\d{3})*(?:[.,]\d{1,2})?)/i
+// Patrones que solo descartan cuando definen el ASUNTO del correo (no pies legales como «aparecerá en tu estado de cuenta»).
+const NON_PAYMENT_SUBJECT =
+  /\b(?:c[oó]digo de verificaci[oó]n|c[oó]digo de seguridad|clave din[aá]mica|token digital|inicio de sesi[oó]n|nuevo dispositivo|alerta de seguridad|estado de cuenta|cambio de clave|recuperar contrase[ñn]a|descuento en tu pr[oó]ximo|c[oó]digo promocional|ahorra hasta|gana hasta|sorteo)\b/i
+const NON_PAYMENT_BODY_STRICT = /\b(?:forwarding-noreply|c[oó]digo de verificaci[oó]n es|tu clave din[aá]mica es)\b/i
 const OWN_TRANSFER_MAIL = /\b(?:entre tus cuentas|entre cuentas propias|a tu propia cuenta|cuenta propia)\b/i
 const INCOME_MAIL = /\b(?:recibiste un yape|te yapearon|yape recibido|recibiste un plin|recibiste dinero|abono en tu cuenta|abono recibido|transferencia recibida|dep[oó]sito recibido|te transfirieron)\b/i
-const PAYMENT_SIGNAL = /\b(?:yapeaste|yape|plin|consumo|compra|constancia|transferencia|transferiste|operaci[oó]n|pago realizado|pago exitoso|pago confirmado|cargo|abono|recibiste|enviaste|boleta|factura|comprobante|recibo|receipt|tu viaje|tu pedido|trip with uber|uber|cabify|rappi|pedidosya)\b/i
+const PAYMENT_SIGNAL = /\b(?:yapeaste|yape|plin|consumo|compra|constancia|transferencia|transferiste|operaci[oó]n|pago realizado|pago exitoso|pago confirmado|cargo|abono|recibiste|enviaste|boleta|factura|comprobante|recibo|receipt|tu viaje|tu pedido|trip with uber|uber|cabify|didi|rappi|pedidosya|total)\b/i
 const BANK_SENDERS = [
   ['Yape', /\byape\b/i],
   ['Plin', /\bplin\b/i],
@@ -519,9 +518,12 @@ const BANK_SENDERS = [
   ['Interbank', /\binterbank\b/i],
   ['BBVA', /\bbbva\b/i],
   ['Scotiabank', /\bscotiabank\b/i],
+  ['Banco Falabella', /\bbancofalabella\b/i],
+  ['Banco Ripley', /\bbancoripley\b/i],
   ['Alfin Banco', /\balfin\b/i],
   ['BanBif', /\bbanbif\b/i],
-  ['Agora', /\bagora\b/i],
+  ['Pichincha', /\bpichincha\b/i],
+  ['Agora', /\bagora|tarjetaoh\b/i],
 ]
 
 function detectMailAccount(fullText, sender) {
@@ -535,7 +537,11 @@ function detectMailAccount(fullText, sender) {
         ? 'Mastercard'
         : /\bamex|american express\b/i.test(fullText)
           ? 'Amex'
-          : ''
+          : /\bdiners\b/i.test(fullText)
+            ? 'Diners'
+            : /\befectivo\b/i.test(fullText)
+              ? 'Efectivo'
+              : ''
     : ''
   const kind = /\btarjeta de cr[eé]dito|cr[eé]dito\b/i.test(fullText)
     ? 'Crédito'
@@ -558,29 +564,87 @@ function detectMailParty(body) {
   return brandOf(raw)
 }
 
+function convertCurrencyAmount(currency, rawNum) {
+  const base = toNumber(rawNum)
+  if (!(base > 0)) return { amount: 0, usd: 0 }
+  if (/^(?:USD|US\$)$/i.test(String(currency || ''))) {
+    return { amount: Math.round(base * 3.75 * 100) / 100, usd: base }
+  }
+  return { amount: base, usd: 0 }
+}
+
+/**
+ * Lector directo y determinístico para recibos estructurados de apps conocidas en Perú
+ * (Uber, Uber Eats, Cabify, DiDi, Rappi, PedidosYa). Lee en <1 ms «Total PEN 12.90» / «S/» sin
+ * verse afectado por pies legales de SUNAT ni frases como «aparecerá en tu estado de cuenta».
+ */
+export function parseStructuredPeruMail(mail) {
+  const sender = String(mail?.sender || '')
+  const subject = String(mail?.subject || '').trim()
+  const cleanSub = subject.replace(/^(?:\s*(?:fwd?|rv|re|reenv)\s*:\s*)+/i, '').trim()
+  const body = String(mail?.body || '').trim()
+  if (!body || NON_PAYMENT_SUBJECT.test(cleanSub) || NON_PAYMENT_BODY_STRICT.test(body)) return null
+
+  const text = `${cleanSub}\n${body}`
+  const isUber = /@(?:[\w.-]+\.)?uber\.com\b/i.test(sender) || /\b(?:recibos de uber|viaje.*con uber|trip with uber|uber eats)\b/i.test(`${sender}\n${cleanSub}`)
+  const isCabify = /@(?:[\w.-]+\.)?cabify\.com\b/i.test(sender) || /\bcabify\b/i.test(`${sender}\n${cleanSub}`)
+  const isDidi = /@(?:[\w.-]+\.)?(?:didiglobal|didi-rider)\.com\b/i.test(sender) || /\bdidi\b/i.test(`${sender}\n${cleanSub}`)
+  const isRappi = /@(?:[\w.-]+\.)?(?:rappi|rappiglobal)\.com\b/i.test(sender) || /\brappi\b/i.test(`${sender}\n${cleanSub}`)
+  const isPedidosYa = /@(?:[\w.-]+\.)?pedidosya\.com\b/i.test(sender) || /\bpedidos\s*ya\b/i.test(`${sender}\n${cleanSub}`)
+
+  if (!isUber && !isCabify && !isDidi && !isRappi && !isPedidosYa) return null
+
+  const totalMatch = MAIL_TOTAL_MONEY.exec(text)
+  if (!totalMatch) return null
+  const { amount, usd } = convertCurrencyAmount(totalMatch[1], totalMatch[2])
+  if (!(amount > 0)) return null
+
+  const isUberEats = isUber && (/\buber\s*eats\b/i.test(text) || /\b(?:pedido|order|restaurante)\b/i.test(cleanSub))
+  const merchant = isUberEats ? 'Uber Eats' : isUber ? 'Uber' : isCabify ? 'Cabify' : isDidi ? 'DiDi' : isRappi ? 'Rappi' : 'PedidosYa'
+  const category = isUberEats || isRappi || isPedidosYa ? 'Restaurantes y delivery' : 'Transporte'
+  const baseConcept = isUberEats || isRappi || isPedidosYa ? `Pedido en ${merchant}` : `Viaje con ${merchant}`
+  const concept = usd > 0 ? `${baseConcept} (US$ ${usd.toFixed(2)})` : cleanSub || baseConcept
+
+  return {
+    kind: 'gasto',
+    merchant,
+    to_account: '',
+    date: findDate(body) || peruDateOf(mail.created_at) || String(mail.created_at || '').slice(0, 10),
+    time: findTime(body),
+    concept: concept.slice(0, 120),
+    category,
+    amount,
+    account: detectMailAccount(body, ''),
+    lines: [],
+  }
+}
+
 /** Sin IA (respaldo local o cuando Claude está en pausa): extrae pago, banco/billetera y comercio de avisos peruanos. */
 export function parseMailText(mail) {
+  const structured = parseStructuredPeruMail(mail)
+  if (structured) return structured
   const subject = String(mail.subject || '').trim()
+  const cleanSubject = subject.replace(/^(?:\s*(?:fwd?|rv|re|reenv)\s*:\s*)+/i, '').slice(0, 120)
   const body = String(mail.body || '').trim()
-  const text = `${subject}\n${body}`
-  if (NON_PAYMENT_MAIL.test(text) || OWN_TRANSFER_MAIL.test(text) || !PAYMENT_SIGNAL.test(text)) {
+  const text = `${cleanSubject}\n${body}`
+  if (NON_PAYMENT_SUBJECT.test(cleanSubject) || NON_PAYMENT_BODY_STRICT.test(text) || OWN_TRANSFER_MAIL.test(text) || !PAYMENT_SIGNAL.test(text)) {
     return { kind: 'ninguno', merchant: '', to_account: '', date: '', time: '', concept: '', category: 'Otros', amount: 0, account: '', lines: [] }
   }
   const money = MAIL_TOTAL_MONEY.exec(text) || MAIL_MONEY.exec(text)
-  const amount = money ? toNumber(money[1]) : 0
+  const { amount, usd } = money ? convertCurrencyAmount(money[1], money[2]) : { amount: 0, usd: 0 }
   const kind = INCOME_MAIL.test(text) ? 'ingreso' : 'gasto'
   const merchant = knownBrand(`${mail.sender || ''}\n${text}`) || detectMailParty(body)
   const account = detectMailAccount(text, String(mail.sender || ''))
   const destDigits = /(?:cuenta destino|destino|celular)\s*[:\-]?\s*([*•·xX\d\s-]{4,24})/i.exec(body)?.[1]?.replace(/\D/g, '') || ''
-  const toPerson = kind === 'gasto' && !knownBrand(text) && /\b(?:yapeaste|yape|plin|transferencia|transferiste|enviaste)\b/.test(plainText(text))
-  const cleanSubject = subject.replace(/^(?:\s*(?:fwd?|rv|re|reenv)\s*:\s*)+/i, '').slice(0, 120)
+  const toPerson = kind === 'gasto' && !knownBrand(`${mail.sender || ''}\n${text}`) && /\b(?:yapeaste|yape|plin|transferencia|transferiste|enviaste)\b/.test(plainText(text))
+  const rawConcept = cleanSubject || merchant
   return {
     kind,
     merchant: merchant || (destDigits.length >= 4 ? `Cuenta ···${destDigits.slice(-4)}` : ''),
     to_account: kind === 'gasto' ? destDigits : '',
     date: findDate(body) || peruDateOf(mail.created_at) || String(mail.created_at || '').slice(0, 10),
     time: findTime(body),
-    concept: cleanSubject || merchant,
+    concept: usd > 0 ? `${rawConcept} (US$ ${usd.toFixed(2)})`.slice(0, 120) : rawConcept,
     category: kind === 'ingreso' ? 'Otros' : toPerson ? 'Transferencias a personas' : categoryOf(merchant),
     amount,
     account,
@@ -1168,26 +1232,34 @@ const mailText = (mail) => `De: ${mail.sender}\nAsunto: ${mail.subject}\n\n${mai
  * manda la foto (se adjunta su imagen y quedan el comercio, categoría y productos de la foto).
  */
 export async function registerMail(user, mail) {
-  if (String(mail.body || '').trim().length < 10) return { state: '', entryId: null }
-  const { data: aiRead, usage } = await readMailWithClaude(mailText(mail))
-  let read = aiRead
-  let source = 'ia'
+  if (String(mail.body || '').trim().length < 10) return { state: '', entryId: null, usedAi: false }
+  const direct = parseStructuredPeruMail(mail)
+  let read = direct
+  let source = direct ? 'ocr' : 'ia'
+  let usedAi = false
+
   if (!read) {
-    const fallback = parseMailText(mail)
-    if (fallback.kind === 'ninguno') {
-      if (usage) recordRead({ user, kind: 'correo', source: 'ocr', usage })
-      return { state: 'sin pago', entryId: null }
+    usedAi = true
+    const { data: aiRead, usage } = await readMailWithClaude(mailText(mail))
+    read = aiRead
+    if (!read) {
+      const fallback = parseMailText(mail)
+      if (fallback.kind === 'ninguno') {
+        if (usage) recordRead({ user, kind: 'correo', source: 'ocr', usage })
+        return { state: 'sin pago', entryId: null, usedAi }
+      }
+      if (fallback.amount > 0) {
+        read = fallback
+        source = 'ocr'
+      }
     }
-    if (fallback.amount > 0) {
-      read = fallback
-      source = 'ocr'
-    }
+    if (usage) recordRead({ user, kind: 'correo', source: read ? source : 'sin lectura', usage })
   }
-  if (usage) recordRead({ user, kind: 'correo', source: read ? source : 'sin lectura', usage })
-  if (!read) return { state: '', entryId: null }
+
+  if (!read) return { state: '', entryId: null, usedAi }
   const found = entryFromMail(read, mail)
-  if (!found) return { state: 'sin pago', entryId: null }
-  if (found.kind === 'gasto' && isOwn(user.id, found.draft)) return { state: 'propia', entryId: null }
+  if (!found) return { state: 'sin pago', entryId: null, usedAi }
+  if (found.kind === 'gasto' && isOwn(user.id, found.draft)) return { state: 'propia', entryId: null, usedAi }
   found.draft.account = sameAccount(user.id, found.draft.account)
   const twin = twinOf(user.id, { kind: found.kind, ...found.draft, mailId: mail.id, fromBundle: Boolean(mail.fromBundle) }, true)
   if (twin) {
@@ -1196,7 +1268,7 @@ export async function registerMail(user, mail) {
       const existingLines = pdb.prepare('SELECT COUNT(*) AS n FROM fin_lines WHERE entry_id = ?').get(twin.id).n
       if (!existingLines) saveLines(twin.id, found.draft.lines)
     }
-    return { state: 'unido', entryId: twin.id }
+    return { state: 'unido', entryId: twin.id, usedAi }
   }
 
   // ¿Hay una foto en «Mis fotos» tomada en ±2 min con el mismo monto? Si coincide, manda la foto.
@@ -1223,7 +1295,7 @@ export async function registerMail(user, mail) {
       occurredAt: mergedDraft.occurred_at,
     })
     saveLines(id, mergedLines)
-    return { state: 'anotado', entryId: id }
+    return { state: 'anotado', entryId: id, usedAi }
   }
 
   const id = insertEntry(user.id, found.kind, found.draft, {
@@ -1233,7 +1305,7 @@ export async function registerMail(user, mail) {
     occurredAt: found.draft.occurred_at,
   })
   saveLines(id, found.draft.lines)
-  return { state: 'anotado', entryId: id }
+  return { state: 'anotado', entryId: id, usedAi }
 }
 
 export function mountFinanzas(app, { requireUser, tooManyAttempts, failAttempt }) {

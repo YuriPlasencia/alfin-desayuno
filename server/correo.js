@@ -3,7 +3,7 @@ import PostalMime from 'postal-mime'
 import { AI_ENABLED } from './ai.js'
 import { nowIso } from './db.js'
 import { saveInboxPhoto } from './fotos.js'
-import { GMAIL_CLIENT_ID, GMAIL_DAYS, buildAppsQuery, gmailNoticeIds, gmailRaw, gmailRevoke, gmailTokenOk } from './gmail.js'
+import { GMAIL_CLIENT_ID, GMAIL_DAYS, buildAppsQuery, gmailCatalogAndPaymentIds, gmailNoticeIds, gmailRaw, gmailRevoke, gmailTokenOk } from './gmail.js'
 import { pdb } from './platform.js'
 import { notifyUser } from './realtime.js'
 
@@ -31,14 +31,14 @@ const MAX_MAILS = 60 // por persona, para que la lista no crezca sin fin
 const MAX_AUTO_DAY = 60 // correos que se leen solos por persona en un día; el resto espera en la lista
 // Lotes: varios avisos reenviados juntos como adjuntos (la importación de los últimos 2 meses) o traídos de Gmail.
 const MAX_RAW_BYTES = 30_000_000 // un reenvío de Gmail llega hasta 25 MB
-const MAX_BUNDLE = 400 // avisos que se toman de un lote
-const MAX_BUNDLE_DAY = 500 // avisos de lotes que se leen por persona en un día
+const MAX_BUNDLE = 800 // avisos que se toman de un lote
+const MAX_BUNDLE_DAY = 3000 // lecturas con IA por persona en un día (los lectores locales no consumen tope)
 const BUNDLE_DAYS = 70 // solo los últimos 2 meses (con margen): lo más antiguo no se lee
-const BUNDLE_WORKERS = 3 // lecturas a la vez
-const GMAIL_WORKERS = 4 // avisos de Gmail que se bajan a la vez
-const MAX_GMAIL_DAY = 30 // sincronizaciones con correos nuevos por persona en un día
+const BUNDLE_WORKERS = 4 // lecturas a la vez
+const GMAIL_WORKERS = 6 // avisos de Gmail que se bajan a la vez
+const MAX_GMAIL_DAY = 40 // sincronizaciones con correos nuevos por persona en un día
 const STALLED_MS = 15 * 60_000 // un lote que no avanza en este tiempo se interrumpió (p. ej. el servidor se reinició)
-const MAX_BODY = 20_000 // caracteres del texto que se guardan
+const MAX_BODY = 45_000 // caracteres del texto que se guardan
 const MAX_MAIL_PHOTOS = 3 // imágenes adjuntas que pasan a Mis fotos
 const MAX_PHOTO_BYTES = 2_900_000 // lo que acepta la bandeja de fotos
 const MIN_INLINE_BYTES = 25_000 // una imagen incrustada más chica suele ser un logo
@@ -83,6 +83,7 @@ addColumns('mail_boxes', [
   ['welcome_answer', "TEXT NOT NULL DEFAULT ''"],
   ['gmail_sync_at', "TEXT NOT NULL DEFAULT ''"],
   ['apps_rescanned_at', "TEXT NOT NULL DEFAULT ''"],
+  ['catalog_v2_at', "TEXT NOT NULL DEFAULT ''"],
 ])
 pdb.exec(`
   -- Avisos ya leídos, por su Message-ID (id:...) o ID de Gmail (g:...): no se anotan dos veces.
@@ -94,6 +95,7 @@ pdb.exec(`
     PRIMARY KEY (user_id, message_key)
   );
 `)
+addColumns('mail_seen', [['result', "TEXT NOT NULL DEFAULT ''"]])
 
 // ---------- la dirección de cada persona ----------
 
@@ -157,17 +159,17 @@ const fromCode = (code, fallback) => {
   }
 }
 
-/** El texto de un correo en HTML: sin etiquetas, con saltos de línea y con la dirección de cada enlace. */
+/** El texto de un correo en HTML: sin etiquetas ni estilos/vectores y sin ruido de URLs de seguimiento. */
 export function htmlToText(html) {
   return String(html || '')
     .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<(script|style|head|title)\b[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<(script|style|head|title|svg|xml)\b[\s\S]*?<\/\1>/gi, ' ')
     .replace(/<a\b[^>]*?href\s*=\s*["']?(https?:[^"'\s>]+)[^>]*>([\s\S]*?)<\/a>/gi, (_all, href, label) => {
       const text = label.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
-      if (href.length > 300) return text
-      return text && text !== href ? `${text} (${href})` : href
+      if (text) return text
+      return href.length <= 120 ? href : ' '
     })
-    .replace(/<(?:br|\/p|\/div|\/tr|\/h[1-6]|\/li|\/table)\b[^>]*>/gi, '\n')
+    .replace(/<(?:br|\/p|\/div|\/tr|\/h[1-6]|\/li|\/table|\/section|\/article)\b[^>]*>/gi, '\n')
     .replace(/<\/t[dh]>/gi, ' ')
     .replace(/<[^>]+>/g, '')
     .replace(/&#(\d+);/g, (all, code) => fromCode(Number(code), all))
@@ -211,12 +213,12 @@ export function messageKey({ messageId, sender, subject, date, body }) {
   return `h:${crypto.createHash('sha256').update(`${sender}\n${subject}\n${date}\n${String(body).slice(0, 500)}`).digest('hex')}`
 }
 
-/** Limpia enlaces de seguimiento larguísimos en texto plano (como los de Uber/SendGrid, que comen miles de caracteres antes del monto). */
+/** Limpia enlaces de seguimiento en texto plano (como los de Uber/SendGrid, que comen miles de caracteres antes del monto). */
 export function cleanPlainText(text) {
   return String(text || '')
-    .replace(/\[\s*https?:\/\/\S{140,}\s*\]/gi, ' ')
-    .replace(/\(\s*https?:\/\/\S{140,}\s*\)/gi, ' ')
-    .replace(/\bhttps?:\/\/\S{180,}/gi, ' ')
+    .replace(/\[\s*https?:\/\/\S{60,}\s*\]/gi, ' ')
+    .replace(/\(\s*https?:\/\/\S{60,}\s*\)/gi, ' ')
+    .replace(/\bhttps?:\/\/\S{90,}/gi, ' ')
     .replace(/[ \t\u00a0\u200b\u200c\ufeff]+/g, ' ')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
@@ -224,16 +226,19 @@ export function cleanPlainText(text) {
 
 /**
  * Elige el mejor cuerpo entre texto plano y HTML: muchos recibos de apps (Uber, Rappi, Cabify)
- * traen un texto plano vacío/corto o lleno de enlaces de rastreo mientras el recibo real con el Total va en HTML.
+ * traen un texto plano corto o sin moneda explícita (p. ej. solo calificación «4.95») mientras el
+ * recibo real con «Total PEN 12.90» o «S/» va en HTML.
  */
 export function bestMailBody(textPart, htmlPart) {
   const plain = cleanPlainText(textPart)
   const fromHtml = htmlPart ? htmlToText(htmlPart) : ''
   if (!plain) return fromHtml.slice(0, MAX_BODY)
   if (!fromHtml) return plain.slice(0, MAX_BODY)
-  const hasMoney = (s) => /(?:S\/\.?|PEN|USD|US\$|\$)\s*\d|\b\d+[.,]\d{2}\b/i.test(s)
-  if (!hasMoney(plain) && hasMoney(fromHtml)) return fromHtml.slice(0, MAX_BODY)
-  if (plain.length < 220 && fromHtml.length > plain.length * 1.8) return fromHtml.slice(0, MAX_BODY)
+  const hasExplicitMoney = (s) => /(?:S\/\.?|PEN|USD|US\$)\s*\d|\btotal\b[\s\S]{0,40}\d+[.,]\d{2}/i.test(s)
+  const hasTotalWithCurrency = (s) => /\btotal\b[\s\S]{0,45}(?:S\/\.?|PEN|USD|US\$)\s*\d/i.test(s)
+  if (!hasExplicitMoney(plain) && hasExplicitMoney(fromHtml)) return fromHtml.slice(0, MAX_BODY)
+  if (!hasTotalWithCurrency(plain) && hasTotalWithCurrency(fromHtml)) return fromHtml.slice(0, MAX_BODY)
+  if (plain.length < 280 && fromHtml.length > plain.length * 1.6) return fromHtml.slice(0, MAX_BODY)
   return plain.slice(0, MAX_BODY)
 }
 
@@ -420,12 +425,18 @@ async function processBundle(id, items, onMail) {
     }
   }
   const since = new Date(Date.now() - 86_400_000).toISOString()
-  let quota = MAX_BUNDLE_DAY - pdb.prepare("SELECT COUNT(*) AS n FROM mail_seen WHERE user_id = ? AND via = 'lote' AND created_at >= ?").get(user.id, since).n
+  let quota = MAX_BUNDLE_DAY - pdb.prepare("SELECT COUNT(*) AS n FROM mail_seen WHERE user_id = ? AND via = 'lote' AND result IN ('anotado', 'unido') AND created_at >= ?").get(user.id, since).n
   const cutoff = Date.now() - BUNDLE_DAYS * 86_400_000
   const taken = new Set()
   const queue = [...items]
-  const markSeen = (key) => {
-    if (key) pdb.prepare("INSERT OR IGNORE INTO mail_seen (user_id, message_key, via, created_at) VALUES (?, ?, 'lote', ?)").run(user.id, key, nowIso())
+  const markSeen = (key, result = '') => {
+    if (!key) return
+    pdb
+      .prepare(
+        `INSERT INTO mail_seen (user_id, message_key, via, result, created_at) VALUES (?, ?, 'lote', ?, ?)
+         ON CONFLICT (user_id, message_key) DO UPDATE SET result = CASE WHEN excluded.result != '' THEN excluded.result ELSE mail_seen.result END`,
+      )
+      .run(user.id, key, result, nowIso())
   }
 
   const arrivedAlone = (item) => {
@@ -433,24 +444,28 @@ async function processBundle(id, items, onMail) {
     const cleanBody = item.body.replace(FORWARD_NOISE, ' ').replace(/\s+/g, ' ').trim()
     if (!cleanBody) return false
     const snippet = cleanBody.slice(0, 140)
-    const singles = pdb.prepare("SELECT subject, body FROM inbox_mails WHERE user_id = ? AND bundle = ''").all(user.id)
+    const singles = pdb.prepare("SELECT subject, body FROM inbox_mails WHERE user_id = ? AND bundle = '' AND auto IN ('anotado', 'unido')").all(user.id)
     return singles.some((s) => stripFwd(s.subject) === cleanSub && s.body.replace(FORWARD_NOISE, ' ').replace(/\s+/g, ' ').includes(snippet))
   }
   const one = async (item) => {
     if (!item) return void (stats.failed += 1)
-    const seenBefore = !item.bypassSeen && pdb.prepare('SELECT 1 FROM mail_seen WHERE user_id = ? AND message_key = ?').get(user.id, item.key)
-    if (taken.has(item.key) || seenBefore || arrivedAlone(item)) {
-      markSeen(item.gmailKey)
+    const seenRow = pdb.prepare('SELECT result FROM mail_seen WHERE user_id = ? AND message_key = ?').get(user.id, item.key)
+    const alreadyResolved = seenRow && (item.bypassSeen ? ['anotado', 'unido', 'propia'].includes(seenRow.result) : true)
+    if (taken.has(item.key) || alreadyResolved || arrivedAlone(item)) {
+      markSeen(item.gmailKey, seenRow?.result || '')
       return void (stats.repeated += 1)
     }
     taken.add(item.key)
     if (item.date && Date.parse(item.date) < cutoff) {
-      markSeen(item.gmailKey)
+      markSeen(item.gmailKey, 'antiguo')
       return void (stats.old += 1)
     }
     if (quota <= 0) return void (stats.over += 1)
-    quota -= 1
-    const { state } = await onMail(user, { id, fromBundle: true, sender: item.sender, subject: item.subject, body: item.body, created_at: item.date || row.created_at }).catch(() => ({ state: '' }))
+    const { state, usedAi } = await onMail(user, { id, fromBundle: true, sender: item.sender, subject: item.subject, body: item.body, created_at: item.date || row.created_at }).catch(() => ({
+      state: '',
+      usedAi: false,
+    }))
+    if (usedAi) quota -= 1
     if (state === 'anotado') stats.added += 1
     else if (state === 'unido') stats.merged += 1
     else if (state === 'sin pago') stats.none += 1
@@ -458,8 +473,8 @@ async function processBundle(id, items, onMail) {
     else stats.failed += 1
     // Solo lo que se pudo leer queda como visto: si falló, volver a sincronizar lo intenta de nuevo.
     if (state) {
-      markSeen(item.key)
-      markSeen(item.gmailKey)
+      markSeen(item.key, state)
+      markSeen(item.gmailKey, state)
     }
   }
   const worker = async () => {
@@ -601,7 +616,7 @@ export function mountCorreo(app, { requireUser, onMail }) {
     const auto = Boolean(onMail)
     const token = boxOf(req.user.id)
     const address = MAIL_INBOX ? addressOf(token) : ''
-    const box = pdb.prepare('SELECT welcomed_at, welcome_answer, gmail_sync_at, apps_rescanned_at FROM mail_boxes WHERE user_id = ?').get(req.user.id)
+    const box = pdb.prepare('SELECT welcomed_at, welcome_answer, gmail_sync_at, apps_rescanned_at, catalog_v2_at FROM mail_boxes WHERE user_id = ?').get(req.user.id)
     // ¿Ya llegó al menos un pago reenviado automáticamente (no el código de Gmail ni una lectura de Gmail)?
     const lastInbound = pdb
       .prepare("SELECT MAX(created_at) AS at FROM inbox_mails WHERE user_id = ? AND resend_id NOT LIKE 'gmail:%' AND sender NOT LIKE '%forwarding-noreply@google.com%'")
@@ -622,12 +637,11 @@ export function mountCorreo(app, { requireUser, onMail }) {
       gmail,
       gmail_days: GMAIL_DAYS,
       gmail_sync_at: box?.gmail_sync_at || '',
-      apps_rescanned: Boolean(box?.apps_rescanned_at),
+      apps_rescanned: Boolean(box?.catalog_v2_at),
     })
   })
 
-  // Sincroniza el Gmail de la persona (inicial de 62 días o incremental).
-  // Salta al instante los avisos cuyo ID de Gmail ya fue leído: si no hay nuevos, responde en milisegundos sin ensuciar la lista.
+  // Sincroniza el Gmail de la persona (inicial de 62 días o incremental) usando el catálogo de comercios y bancos del Perú.
   app.post('/api/correo/gmail', requireUser, async (req, res) => {
     if (!GMAIL_READ || !onMail) return res.status(404).json({ error: 'La lectura de Gmail no está activa' })
     const token = String(req.body?.access_token || '')
@@ -639,39 +653,49 @@ export function mountCorreo(app, { requireUser, onMail }) {
     if (!(await gmailTokenOk(token))) return res.status(401).json({ error: 'El permiso de Google venció o no es válido. Vuelve a conectar tu Gmail.' })
 
     boxOf(req.user.id)
-    const box = pdb.prepare('SELECT apps_rescanned_at FROM mail_boxes WHERE user_id = ?').get(req.user.id)
-    const needAppsRecovery = !box?.apps_rescanned_at || req.body?.force === true
+    const box = pdb.prepare('SELECT catalog_v2_at FROM mail_boxes WHERE user_id = ?').get(req.user.id)
+    const needRecovery = !box?.catalog_v2_at || req.body?.force === true
     const days = Math.max(1, Math.min(62, Math.round(Number(req.body?.days) || GMAIL_DAYS)))
 
-    let allIds
+    let combined
     let appIds = []
     try {
-      allIds = await gmailNoticeIds(token, MAX_BUNDLE, needAppsRecovery ? GMAIL_DAYS : days)
-      if (needAppsRecovery) {
-        appIds = await gmailNoticeIds(token, 200, GMAIL_DAYS, buildAppsQuery(GMAIL_DAYS))
-      }
+      const [catalogIds, extraApps] = await Promise.all([
+        gmailCatalogAndPaymentIds(token, MAX_BUNDLE, needRecovery ? GMAIL_DAYS : days),
+        needRecovery ? gmailNoticeIds(token, 250, GMAIL_DAYS, buildAppsQuery(GMAIL_DAYS)) : Promise.resolve([]),
+      ])
+      appIds = extraApps
+      combined = [...new Set([...appIds, ...catalogIds])]
     } catch (err) {
       console.error('[correo] no se pudo buscar en Gmail:', err?.message || err)
       return res.status(502).json({ error: 'No se pudo leer tu Gmail. Vuelve a intentarlo en un momento.' })
     }
 
-    const bypassSet = new Set(appIds)
-    const seenStmt = pdb.prepare('SELECT 1 FROM mail_seen WHERE user_id = ? AND message_key = ?')
-    const combined = [...new Set([...appIds, ...allIds])]
-    const ids = combined.filter((gid) => bypassSet.has(gid) || !seenStmt.get(req.user.id, `g:${gid}`))
+    const seenStmt = pdb.prepare('SELECT result FROM mail_seen WHERE user_id = ? AND message_key = ?')
+    const bypassSet = new Set()
+    const ids = combined.filter((gid) => {
+      const seen = seenStmt.get(req.user.id, `g:${gid}`)
+      if (!seen) return true
+      if (needRecovery && !['anotado', 'unido', 'propia'].includes(seen.result)) {
+        bypassSet.add(gid)
+        return true
+      }
+      return false
+    })
     const syncedAt = nowIso()
-    pdb
-      .prepare('UPDATE mail_boxes SET gmail_sync_at = ?, apps_rescanned_at = CASE WHEN ? THEN ? ELSE apps_rescanned_at END WHERE user_id = ?')
-      .run(syncedAt, needAppsRecovery ? 1 : 0, syncedAt, req.user.id)
+    pdb.prepare('UPDATE mail_boxes SET gmail_sync_at = ? WHERE user_id = ?').run(syncedAt, req.user.id)
     notifyUser(req.user.id, 'correo')
 
     if (!ids.length) {
+      if (needRecovery) {
+        pdb.prepare('UPDATE mail_boxes SET catalog_v2_at = ?, apps_rescanned_at = ? WHERE user_id = ?').run(syncedAt, syncedAt, req.user.id)
+      }
       return res.json({ id: null, total: 0, checked: combined.length, up_to_date: true, gmail_sync_at: syncedAt })
     }
     if (!makeRoom(req.user.id)) {
       return res.status(409).json({ error: 'Tu lista de correos está llena. Quita algunos y vuelve a intentarlo.' })
     }
-    const label = days < GMAIL_DAYS && !needAppsRecovery ? `Sincronización de Gmail (${ids.length === 1 ? '1 aviso nuevo' : `${ids.length} avisos nuevos`})` : `Avisos de pago de los últimos ${GMAIL_DAYS} días`
+    const label = days < GMAIL_DAYS && !needRecovery ? `Sincronización de Gmail (${ids.length === 1 ? '1 aviso nuevo' : `${ids.length} avisos nuevos`})` : `Avisos de pago de los últimos ${GMAIL_DAYS} días`
     const stats = JSON.stringify({ ...emptyStats(ids.length), source: 'gmail' })
     const id = Number(
       pdb
@@ -680,8 +704,19 @@ export function mountCorreo(app, { requireUser, onMail }) {
     )
     notifyUser(req.user.id, 'correo')
     res.status(202).json({ id, total: ids.length, checked: combined.length, up_to_date: false, gmail_sync_at: syncedAt })
+    const userId = req.user.id
     readGmail(token, id, ids, onMail, bypassSet)
-      .then((result) => console.log(`[correo] Gmail ${id}: ${result}`))
+      .then((result) => {
+        console.log(`[correo] Gmail ${id}: ${result}`)
+        if (needRecovery) {
+          const finishedBundle = bundleState(pdb.prepare('SELECT bundle FROM inbox_mails WHERE id = ?').get(id)?.bundle)
+          if (finishedBundle && !finishedBundle.over && !finishedBundle.failed) {
+            const doneAt = nowIso()
+            pdb.prepare('UPDATE mail_boxes SET catalog_v2_at = ?, apps_rescanned_at = ? WHERE user_id = ?').run(doneAt, doneAt, userId)
+            notifyUser(userId, 'correo')
+          }
+        }
+      })
       .catch((err) => console.error('[correo] no se pudo leer el Gmail:', err?.message || err))
   })
 

@@ -623,7 +623,15 @@ export function MailInbox({ onImported }: { onImported?: () => void }) {
   const pending = payments.filter((mail) => !mail.finanzas_at && mail.auto !== 'sin pago' && mail.auto !== 'propia' && mail.auto !== 'lote').length
   const total = box.mails.length
   const onlyCode = Boolean(confirm) && !payments.length
-  const gmailStatus = box.gmailSyncAt ? `Gmail sincronizado ${relativeSync(box.gmailSyncAt)}` : ''
+  const sessionTokenActive = Boolean(cachedGmailToken())
+  const needsCatalogUpgrade = Boolean(box.gmailSyncAt && !box.appsRescanned)
+  const gmailStatus = box.gmailSyncAt
+    ? needsCatalogUpgrade
+      ? 'Toca «Sincronizar Gmail» para leer comercios y Uber'
+      : sessionTokenActive
+        ? `Gmail activo (${relativeSync(box.gmailSyncAt)})`
+        : `Última lectura ${relativeSync(box.gmailSyncAt)} · Toca Sincronizar`
+    : ''
   const hint = reading
     ? 'Sincronizando pagos…'
     : onlyCode
@@ -670,7 +678,7 @@ export function MailInbox({ onImported }: { onImported?: () => void }) {
         </button>
         {box.gmail ? (
           <Button
-            variant={box.gmailSyncAt ? 'soft' : 'primary'}
+            variant={!box.gmailSyncAt || needsCatalogUpgrade ? 'primary' : 'soft'}
             size="sm"
             icon="refresh"
             className="mail-quick-sync"
@@ -688,14 +696,22 @@ export function MailInbox({ onImported }: { onImported?: () => void }) {
               <div className="mail-confirm mail-gmail">
                 <div className="mail-sync-head">
                   <strong>{box.gmailSyncAt ? 'Sincronización con tu Gmail' : 'Conecta tu Gmail'}</strong>
-                  <span className={`badge ${box.gmailSyncAt ? 'tone-success' : 'tone-warning'}`}>
-                    {box.gmailSyncAt ? `Última vez: ${relativeSync(box.gmailSyncAt)}` : 'Sin conectar'}
+                  <span className={`badge ${!box.gmailSyncAt || needsCatalogUpgrade ? 'tone-warning' : sessionTokenActive ? 'tone-success' : 'tone-info'}`}>
+                    {!box.gmailSyncAt
+                      ? 'Sin conectar'
+                      : needsCatalogUpgrade
+                        ? 'Catálogo actualizado · toca sincronizar'
+                        : sessionTokenActive
+                          ? `Sesión activa · ${relativeSync(box.gmailSyncAt)}`
+                          : `En pausa · última lectura ${relativeSync(box.gmailSyncAt)}`}
                   </span>
                 </div>
                 <p className="small">
                   {box.gmailSyncAt
-                    ? 'Cuando haces un pago nuevo en tu banco, Yape o Plin, toca «Sincronizar Gmail ahora» (o vuelve a abrir la app mientras tu sesión de Google está activa) para traerlo al instante. Si quieres que entre solo las 24 horas incluso con la app cerrada, activa abajo el reenvío automático.'
-                    : `Das permiso en Google y Juntay busca los avisos de pago de los últimos ${box.gmailDays} días y los anota en tus finanzas. Después puedes sincronizar tus nuevos pagos de un toque cuando quieras.`}
+                    ? sessionTokenActive
+                      ? 'Tu sesión temporal de Google (~1 h) está activa: Juntay busca recibos de bancos, Yape, Plin, Uber y comercios del Perú. Puedes tocar «Sincronizar Gmail ahora» cuando quieras.'
+                      : 'Por seguridad Google da llaves temporales de 1 hora: toca «Sincronizar Gmail ahora» para leer tus pagos nuevos (o activa abajo el reenvío 24/7 para que entren solos siempre).'
+                    : `Das permiso en Google y Juntay busca en los últimos ${box.gmailDays} días recibos de bancos, billeteras, Uber, apps y comercios del Perú.`}
                 </p>
                 <GmailConnect
                   clientId={box.gmail}

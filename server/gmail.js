@@ -1,14 +1,12 @@
+import { buildDomainQueryChunks } from './peru-catalog.js'
+
 /*
  * Lectura del Gmail de una persona con su permiso: en la app toca «Conectar mi Gmail», Google le
  * pide autorizar la lectura (gmail.readonly) y entrega al navegador una llave temporal (~1 hora).
- * Con esa llave el servidor busca avisos de pago recientes, descarga solo los nuevos y los anota
- * en Mis finanzas. El servidor nunca guarda la llave ni el texto de los correos leídos en lote.
- * No se revoca el permiso al terminar cada lectura para que las siguientes sincronizaciones sean
- * de un toque (o silenciosas mientras dure la llave), salvo cuando la persona elige desconectar.
- *
- * Variable: GMAIL_CLIENT_ID, el cliente de Google (de tipo «aplicación web») que pide el permiso
- * gmail.readonly. Va en un proyecto de Google Cloud aparte del que se usa para entrar: mientras
- * Google no verifique la app, ese permiso solo lo pueden dar 100 personas en total.
+ * Con esa llave el servidor busca avisos de pago recientes en dos frentes complementarios:
+ * 1) Por remitente/dominio de todos los bancos, billeteras, pasarelas, apps (Uber, Rappi, Cabify…) y comercios del Perú.
+ * 2) Por señales universales de moneda y comprobantes ("PEN", "S/", "US$", boletas, facturas, recibos, Yape, Plin),
+ *    para captar también cualquier negocio local cuyo dominio aún no esté en el catálogo.
  */
 
 const CLIENT_ID = String(process.env.GMAIL_CLIENT_ID || '').trim()
@@ -24,16 +22,14 @@ export const GMAIL_DAYS = 62
 const MAX_RAW_BYTES = 5_000_000 // un aviso de pago pesa poco; uno más grande no se baja completo
 const TIMEOUT_MS = 20_000
 
-// Incluye bancos peruanos, billeteras (Yape/Plin), movilidad/delivery (Uber, Cabify, DiDi, Rappi, PedidosYa),
-// pasarelas (Izipay, Niubiz, Culqi, Mercado Pago) y comprobantes/recibos digitales.
 const PAYMENT_TERMS = [
+  '"PEN "',
+  '"S/"',
+  '"S/."',
+  '"US$"',
   'yape',
   'yapeaste',
   'plin',
-  'consumo',
-  'transferencia',
-  'recibo',
-  'receipt',
   'uber',
   'cabify',
   'rappi',
@@ -50,29 +46,32 @@ const PAYMENT_TERMS = [
   '"pago exitoso"',
   '"pago confirmado"',
   '"operación realizada"',
-  '"operación exitosa"',
   '"compra aprobada"',
   '"cargo realizado"',
-  '"cargo en cuenta"',
   '"comprobante de pago"',
   '"boleta de venta"',
   '"boleta electrónica"',
   '"factura electrónica"',
   '"confirmación de compra"',
   '"confirmación de pedido"',
-  '"resumen de tu pedido"',
   '"enviaste un"',
   '"recibiste un"',
 ].join(' OR ')
 
 export function buildGmailQuery(days = GMAIL_DAYS) {
   const safeDays = Math.max(1, Math.min(62, Math.round(Number(days) || GMAIL_DAYS)))
-  return `newer_than:${safeDays}d -in:drafts -in:chats -in:trash -in:spam -in:sent (${PAYMENT_TERMS})`
+  return `newer_than:${safeDays}d -in:drafts -in:chats -in:trash -in:spam -in:sent -category:social -category:forums (${PAYMENT_TERMS})`
+}
+
+export function buildMerchantDomainQueries(days = GMAIL_DAYS) {
+  const safeDays = Math.max(1, Math.min(62, Math.round(Number(days) || GMAIL_DAYS)))
+  const base = `newer_than:${safeDays}d -in:drafts -in:chats -in:trash -in:spam -in:sent`
+  return buildDomainQueryChunks(1350).map((chunk) => `${base} ${chunk}`)
 }
 
 export function buildAppsQuery(days = GMAIL_DAYS) {
   const safeDays = Math.max(1, Math.min(62, Math.round(Number(days) || GMAIL_DAYS)))
-  return `newer_than:${safeDays}d -in:drafts -in:chats -in:trash -in:spam -in:sent (uber OR "uber eats" OR cabify OR didi OR rappi OR pedidosya)`
+  return `newer_than:${safeDays}d -in:drafts -in:chats -in:trash -in:spam -in:sent (from:uber.com OR from:cabify.com OR from:didiglobal.com OR from:didi-rider.com OR from:rappi.com OR from:rappiglobal.com OR from:pedidosya.com OR "viaje con Uber" OR "pedido con Uber")`
 }
 
 const form = (fields) => ({
@@ -107,7 +106,7 @@ async function gmail(token, path) {
   return response.json()
 }
 
-/** Los avisos de pago recientes en ese Gmail: sus identificadores, del más nuevo al más antiguo. */
+/** Los avisos de pago recientes en ese Gmail para una consulta dada. */
 export async function gmailNoticeIds(token, max, days = GMAIL_DAYS, customQuery = '') {
   const ids = []
   let page = ''
@@ -120,6 +119,32 @@ export async function gmailNoticeIds(token, max, days = GMAIL_DAYS, customQuery 
     page = String(data.nextPageToken || '')
   } while (page && ids.length < max)
   return ids.slice(0, max)
+}
+
+/**
+ * Combina la búsqueda directa por todos los bancos/billeteras/comercios peruanos conocidos
+ * con la búsqueda universal de comprobantes y monedas (`PEN`, `S/`, `US$`), priorizando los
+ * remitentes conocidos para que ningún boletín o publicidad los desplace del tope.
+ */
+export async function gmailCatalogAndPaymentIds(token, max = 800, days = GMAIL_DAYS) {
+  const domainQueries = buildMerchantDomainQueries(days)
+  const perDomainLimit = Math.min(400, max)
+  const [domainLists, broadIds] = await Promise.all([
+    Promise.all(domainQueries.map((q) => gmailNoticeIds(token, perDomainLimit, days, q))),
+    gmailNoticeIds(token, max, days, buildGmailQuery(days)),
+  ])
+  const merged = new Set()
+  for (const list of domainLists) {
+    for (const id of list) {
+      merged.add(id)
+      if (merged.size >= max) return [...merged]
+    }
+  }
+  for (const id of broadIds) {
+    merged.add(id)
+    if (merged.size >= max) break
+  }
+  return [...merged]
 }
 
 /** Un aviso completo, como lo guarda Gmail (null si pesa demasiado). */
