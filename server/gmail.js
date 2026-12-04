@@ -34,6 +34,13 @@ const PAYMENT_TERMS = [
   'transferencia',
   'recibo',
   'receipt',
+  'uber',
+  'cabify',
+  'rappi',
+  'pedidosya',
+  'culqi',
+  'niubiz',
+  'izipay',
   '"constancia de pago"',
   '"constancia de operación"',
   '"constancia de transferencia"',
@@ -56,22 +63,16 @@ const PAYMENT_TERMS = [
   '"resumen de tu pedido"',
   '"enviaste un"',
   '"recibiste un"',
-  '(from:uber.com (viaje OR pedido OR recibo OR total OR trip OR order OR receipt))',
-  '"viaje con Uber"',
-  '"con Uber Eats"',
-  'from:cabify.com',
-  'from:rappi.com',
-  'from:pedidosya.com',
-  'culqi',
-  'niubiz',
-  'izipay',
 ].join(' OR ')
 
 export function buildGmailQuery(days = GMAIL_DAYS) {
   const safeDays = Math.max(1, Math.min(62, Math.round(Number(days) || GMAIL_DAYS)))
-  // -(in:sent -to:me) excluye copias de correos que la persona reenvió hacia afuera (p. ej. a Juntay),
-  // evitando leer dos veces el original recibido y el Fwd enviado, sin ocultar pruebas enviadas a uno mismo.
-  return `newer_than:${safeDays}d -in:drafts -in:chats -in:trash -in:spam -(in:sent -to:me) (${PAYMENT_TERMS})`
+  return `newer_than:${safeDays}d -in:drafts -in:chats -in:trash -in:spam -in:sent (${PAYMENT_TERMS})`
+}
+
+export function buildAppsQuery(days = GMAIL_DAYS) {
+  const safeDays = Math.max(1, Math.min(62, Math.round(Number(days) || GMAIL_DAYS)))
+  return `newer_than:${safeDays}d -in:drafts -in:chats -in:trash -in:spam -in:sent (uber OR "uber eats" OR cabify OR didi OR rappi OR pedidosya)`
 }
 
 const form = (fields) => ({
@@ -107,10 +108,10 @@ async function gmail(token, path) {
 }
 
 /** Los avisos de pago recientes en ese Gmail: sus identificadores, del más nuevo al más antiguo. */
-export async function gmailNoticeIds(token, max, days = GMAIL_DAYS) {
+export async function gmailNoticeIds(token, max, days = GMAIL_DAYS, customQuery = '') {
   const ids = []
   let page = ''
-  const q = buildGmailQuery(days)
+  const q = customQuery || buildGmailQuery(days)
   do {
     const query = new URLSearchParams({ q, maxResults: String(Math.min(100, max - ids.length)) })
     if (page) query.set('pageToken', page)

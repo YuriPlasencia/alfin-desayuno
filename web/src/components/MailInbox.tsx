@@ -228,7 +228,7 @@ function GmailConnect({
     }
   }, [clientId])
 
-  const runSync = async (customDays?: number) => {
+  const runSync = async (customDays?: number, force = false) => {
     if (!ask.current) return
     setNote(null)
     setState('asking')
@@ -237,7 +237,7 @@ function GmailConnect({
       setState('sending')
       let result
       try {
-        result = await correo.gmail(token, customDays)
+        result = await correo.gmail(token, customDays, force)
       } catch (err) {
         // Si la llave en memoria venció antes de tiempo, la limpia y pide una fresca.
         if (err instanceof ApiError && err.status === 401) {
@@ -245,7 +245,7 @@ function GmailConnect({
           setState('asking')
           token = await ask.current(connected)
           setState('sending')
-          result = await correo.gmail(token, customDays)
+          result = await correo.gmail(token, customDays, force)
         } else {
           throw err
         }
@@ -295,7 +295,7 @@ function GmailConnect({
         </Button>
         {connected ? (
           <>
-            <Button variant="soft" size="sm" disabled={state !== 'ready'} onClick={() => void runSync(days)}>
+            <Button variant="soft" size="sm" disabled={state !== 'ready'} onClick={() => void runSync(days, true)}>
               Revisar {days} días
             </Button>
             <Button variant="ghost" size="sm" disabled={state !== 'ready'} onClick={() => void disconnect()}>
@@ -438,6 +438,7 @@ export function MailInbox({ onImported }: { onImported?: () => void }) {
     gmail: string
     gmailDays: number
     gmailSyncAt: string
+    appsRescanned: boolean
   } | null>(null)
   const [shown, setShown] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -465,8 +466,9 @@ export function MailInbox({ onImported }: { onImported?: () => void }) {
           auto: result.auto,
           mails: result.mails,
           gmail: result.gmail || '',
-          gmailDays: result.gmail_days || 31,
+          gmailDays: result.gmail_days || 62,
           gmailSyncAt: result.gmail_sync_at || '',
+          appsRescanned: Boolean(result.apps_rescanned),
         })
         if (firstLoad.current && result.auto && result.welcome_answer === 'si' && !result.mails.some((mail) => mail.bundle) && !result.gmail_sync_at) {
           setShown(true)
@@ -498,17 +500,18 @@ export function MailInbox({ onImported }: { onImported?: () => void }) {
     }
   }, [box?.gmail])
 
-  // Si la llave temporal sigue vigente en esta sesión y pasaron más de 2 minutos, busca pagos nuevos en silencio al abrir o volver.
+  // Si la llave temporal sigue vigente en esta sesión y pasaron más de 2 minutos (o falta recuperar apps como Uber), busca en silencio.
   useEffect(() => {
     if (!box?.gmail || !box.gmailSyncAt) return
     const autoCheck = () => {
       if (document.visibilityState !== 'visible') return
       const token = cachedGmailToken()
       if (!token) return
+      const needsApps = !box.appsRescanned
       const ageMs = Date.now() - Date.parse(box.gmailSyncAt || '0')
-      if (ageMs < 2 * 60_000) return
+      if (!needsApps && ageMs < 2 * 60_000) return
       correo
-        .gmail(token, 3)
+        .gmail(token, needsApps ? box.gmailDays : 7)
         .then((res) => {
           void load()
           if (res.total) onImported?.()
@@ -520,7 +523,7 @@ export function MailInbox({ onImported }: { onImported?: () => void }) {
     autoCheck()
     document.addEventListener('visibilitychange', autoCheck)
     return () => document.removeEventListener('visibilitychange', autoCheck)
-  }, [box?.gmail, box?.gmailSyncAt, load, onImported])
+  }, [box?.gmail, box?.gmailSyncAt, box?.appsRescanned, box?.gmailDays, load, onImported])
 
   const quickSync = async () => {
     if (!box?.gmail) return

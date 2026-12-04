@@ -210,12 +210,13 @@ export const correo = {
       gmail?: string
       gmail_days?: number
       gmail_sync_at?: string
+      apps_rescanned?: boolean
     }>('/api/correo'),
   /** Sincroniza los avisos de pago de Gmail con la llave que dio Google (total: cuántos nuevos encontró). */
-  gmail: (accessToken: string, days?: number) =>
+  gmail: (accessToken: string, days?: number, force = false) =>
     request<{ id: number | null; total: number; checked?: number; up_to_date?: boolean; gmail_sync_at?: string }>(
       '/api/correo/gmail',
-      json(days ? { access_token: accessToken, days } : { access_token: accessToken }),
+      json({ access_token: accessToken, ...(days ? { days } : {}), ...(force ? { force: true } : {}) }),
     ),
   /** Desconecta el Gmail de la persona y revoca la llave si sigue activa. */
   disconnectGmail: (accessToken?: string) => request<{ ok: boolean }>('/api/correo/gmail/desconectar', json({ access_token: accessToken || '' })),
