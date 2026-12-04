@@ -628,10 +628,16 @@ export const PERU_MERCHANTS = [
     domains: ['mercadolibre.com.pe', 'mercadolibre.com'],
   },
   {
+    brand: 'Amazon Web Services',
+    category: 'Otros',
+    words: ['amazon web services', 'aws.amazon.com', 'aws EMEA', 'aws service'],
+    domains: ['email.amazon.com'],
+  },
+  {
     brand: 'Amazon',
     category: 'Otros',
-    words: ['amazon.com', 'amzn mktp'],
-    domains: ['amazon.com'],
+    words: ['amazon.com', 'amazon.es', 'amzn mktp', 'amzn digital', 'audible'],
+    domains: ['amazon.com', 'amazon.es', 'amazon.com.mx'],
   },
   {
     brand: 'AliExpress',
@@ -761,14 +767,30 @@ export const PERU_MERCHANTS = [
   {
     brand: 'YouTube',
     category: 'Entretenimiento',
-    words: ['youtube premium', 'google*youtube'],
+    words: ['youtube premium', 'youtube music', 'google*youtube'],
     domains: ['youtube.com'],
   },
   {
-    brand: 'Google Play',
-    category: 'Entretenimiento',
-    words: ['google play', 'google *'],
-    domains: ['google.com'],
+    brand: 'Google',
+    category: 'Otros',
+    words: [
+      'google ai ultra',
+      'google ai pro',
+      'google one',
+      'google workspace',
+      'google cloud',
+      'google play',
+      'google llc',
+      'google *',
+      'gsuite',
+    ],
+    domains: [],
+    senders: [
+      'googleplay-noreply@google.com',
+      'payments-noreply@google.com',
+      'cloudplatform-noreply@google.com',
+      'workspace-noreply@google.com',
+    ],
   },
   {
     brand: 'Apple',
@@ -791,8 +813,14 @@ export const PERU_MERCHANTS = [
   {
     brand: 'Prime Video',
     category: 'Entretenimiento',
-    words: ['prime video', 'amazon prime'],
+    words: ['prime video', 'amazon prime video'],
     domains: ['primevideo.com'],
+  },
+  {
+    brand: 'Anthropic',
+    category: 'Otros',
+    words: ['anthropic', 'claude pro', 'claude max', 'claude team', 'claude.ai'],
+    domains: ['anthropic.com', 'mail.anthropic.com'],
   },
   {
     brand: 'OpenAI',
@@ -801,10 +829,64 @@ export const PERU_MERCHANTS = [
     domains: ['openai.com', 'tm.openai.com'],
   },
   {
-    brand: 'Anthropic',
+    brand: 'GitHub',
     category: 'Otros',
-    words: ['anthropic', 'claude.ai'],
-    domains: ['anthropic.com', 'mail.anthropic.com'],
+    words: ['github'],
+    domains: ['github.com'],
+  },
+  {
+    brand: 'Cursor',
+    category: 'Otros',
+    words: ['cursor, inc', 'anysphere', 'cursor pro'],
+    domains: ['cursor.com', 'anysphere.inc'],
+  },
+  {
+    brand: 'Microsoft',
+    category: 'Otros',
+    words: ['microsoft 365', 'microsoft*office', 'microsoft store', 'azure'],
+    domains: ['microsoft.com', 'accountprotection.microsoft.com'],
+  },
+  {
+    brand: 'Vultr',
+    category: 'Otros',
+    words: ['vultr', 'vultr.com', 'constant company'],
+    domains: ['vultr.com'],
+  },
+  {
+    brand: 'Render',
+    category: 'Otros',
+    words: ['render.com', 'render services', 'from render'],
+    domains: ['render.com'],
+  },
+  {
+    brand: 'Vercel',
+    category: 'Otros',
+    words: ['vercel', 'vercel inc'],
+    domains: ['vercel.com'],
+  },
+  {
+    brand: 'Cloudflare',
+    category: 'Otros',
+    words: ['cloudflare'],
+    domains: ['cloudflare.com'],
+  },
+  {
+    brand: 'DigitalOcean',
+    category: 'Otros',
+    words: ['digitalocean'],
+    domains: ['digitalocean.com'],
+  },
+  {
+    brand: 'Supabase',
+    category: 'Otros',
+    words: ['supabase'],
+    domains: ['supabase.io', 'supabase.com'],
+  },
+  {
+    brand: 'Railway',
+    category: 'Otros',
+    words: ['railway corp', 'railway.app'],
+    domains: ['railway.app'],
   },
   {
     brand: 'Canva',
@@ -823,6 +905,7 @@ export const PERU_FINANCIAL_DOMAINS = [
   'bcp.com.pe',
   'notificacionesbcp.com.pe',
   'viabcp.com',
+  'viabcp.com.pe',
   'yape.com.pe',
   'interbank.pe',
   'interbank.com.pe',
@@ -858,6 +941,7 @@ export const PERU_FINANCIAL_DOMAINS = [
   'dlocal.com',
   'payulatam.com',
   'paypal.com',
+  'stripe.com',
   'sunat.gob.pe',
   'nubefact.com',
   'efact.pe',
@@ -867,21 +951,22 @@ export const PERU_FINANCIAL_DOMAINS = [
 ]
 
 /**
- * Grupos de dominios para consultar la API de Gmail sin superar el límite de longitud de `q`
+ * Grupos de remitentes/dominios para consultar la API de Gmail sin superar el límite de longitud de `q`
  * (~1800 caracteres seguros por consulta).
  */
 export function buildDomainQueryChunks(maxChars = 1400) {
-  const allDomains = [
+  const allSenders = [
     ...new Set([
       ...PERU_FINANCIAL_DOMAINS,
-      ...PERU_MERCHANTS.flatMap((m) => m.domains || []).filter((d) => d && d !== 'google.com'),
+      ...PERU_MERCHANTS.flatMap((m) => m.domains || []).filter((d) => d && d !== 'google.com' && d !== 'accountprotection.microsoft.com'),
+      ...PERU_MERCHANTS.flatMap((m) => m.senders || []).filter(Boolean),
     ]),
   ]
   const chunks = []
   let current = []
   let len = 0
-  for (const domain of allDomains) {
-    const piece = `from:${domain}`
+  for (const sender of allSenders) {
+    const piece = `from:${sender}`
     if (current.length && len + piece.length + 4 > maxChars) {
       chunks.push(`(${current.join(' OR ')})`)
       current = [piece]

@@ -1,4 +1,6 @@
 import crypto from 'node:crypto'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import PostalMime from 'postal-mime'
 import { AI_ENABLED } from './ai.js'
 import { nowIso } from './db.js'
@@ -84,6 +86,8 @@ addColumns('mail_boxes', [
   ['gmail_sync_at', "TEXT NOT NULL DEFAULT ''"],
   ['apps_rescanned_at', "TEXT NOT NULL DEFAULT ''"],
   ['catalog_v2_at', "TEXT NOT NULL DEFAULT ''"],
+  ['catalog_v3_at', "TEXT NOT NULL DEFAULT ''"],
+  ['catalog_v4_at', "TEXT NOT NULL DEFAULT ''"],
 ])
 pdb.exec(`
   -- Avisos ya leídos, por su Message-ID (id:...) o ID de Gmail (g:...): no se anotan dos veces.
@@ -234,8 +238,8 @@ export function bestMailBody(textPart, htmlPart) {
   const fromHtml = htmlPart ? htmlToText(htmlPart) : ''
   if (!plain) return fromHtml.slice(0, MAX_BODY)
   if (!fromHtml) return plain.slice(0, MAX_BODY)
-  const hasExplicitMoney = (s) => /(?:S\/\.?|PEN|USD|US\$)\s*\d|\btotal\b[\s\S]{0,40}\d+[.,]\d{2}/i.test(s)
-  const hasTotalWithCurrency = (s) => /\btotal\b[\s\S]{0,45}(?:S\/\.?|PEN|USD|US\$)\s*\d/i.test(s)
+  const hasExplicitMoney = (s) => /(?:S\/\.?|PEN|USD|US\$)\s*\d|\b(?:total|amount\s+paid|order\s+total)\b[\s\S]{0,45}\$?\s*\d+[.,]\d{2}/i.test(s)
+  const hasTotalWithCurrency = (s) => /\b(?:total|amount\s+paid|order\s+total)\b[\s\S]{0,45}(?:S\/\.?|PEN|USD|US\$|\$)\s*\d/i.test(s)
   if (!hasExplicitMoney(plain) && hasExplicitMoney(fromHtml)) return fromHtml.slice(0, MAX_BODY)
   if (!hasTotalWithCurrency(plain) && hasTotalWithCurrency(fromHtml)) return fromHtml.slice(0, MAX_BODY)
   if (plain.length < 280 && fromHtml.length > plain.length * 1.6) return fromHtml.slice(0, MAX_BODY)
@@ -245,15 +249,108 @@ export function bestMailBody(textPart, htmlPart) {
 const oneLine = (value, max) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, max)
 const senderOf = (from) => (from?.address ? (from.name ? `${from.name} <${from.address}>` : from.address) : oneLine(from?.name, 200))
 
+const here = path.dirname(fileURLToPath(import.meta.url))
+const PDF_FONTS_URL = `${pathToFileURL(path.join(here, '..', 'node_modules', 'pdfjs-dist', 'standard_fonts')).href}/`
+const PDF_CMAPS_URL = `${pathToFileURL(path.join(here, '..', 'node_modules', 'pdfjs-dist', 'cmaps')).href}/`
+let pdfjsPromise = null
+export async function extractPdfBufferText(bytes) {
+  let loadingTask = null
+  try {
+    pdfjsPromise ??= import('pdfjs-dist/legacy/build/pdf.mjs')
+    const pdfjs = await pdfjsPromise
+    const raw = bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : new Uint8Array(Buffer.from(bytes))
+    if (!raw.length || raw.length > 4_500_000) return ''
+    loadingTask = pdfjs.getDocument({
+      data: raw,
+      standardFontDataUrl: PDF_FONTS_URL,
+      cMapUrl: PDF_CMAPS_URL,
+      cMapPacked: true,
+      useSystemFonts: true,
+      isEvalSupported: false,
+      verbosity: 0,
+    })
+    const doc = await loadingTask.promise
+    const pages = Math.min(doc.numPages, 3)
+    const lines = []
+    for (let p = 1; p <= pages; p++) {
+      const page = await doc.getPage(p)
+      const content = await page.getTextContent()
+      let lastY = null
+      let line = ''
+      for (const item of content.items) {
+        if (!('str' in item) || !item.str) continue
+        const y = Array.isArray(item.transform) ? Math.round(item.transform[5]) : null
+        if (lastY !== null && y !== null && Math.abs(y - lastY) > 3) {
+          if (line.trim()) lines.push(line.trim())
+          line = item.str
+        } else {
+          line += (line && !line.endsWith(' ') && !item.str.startsWith(' ') ? ' ' : '') + item.str
+        }
+        if (y !== null) lastY = y
+      }
+      if (line.trim()) lines.push(line.trim())
+    }
+    try {
+      await doc.cleanup?.()
+      await loadingTask.destroy?.()
+    } catch {
+      /* ya tenemos el texto */
+    }
+    return lines.join('\n').slice(0, 12_000)
+  } catch {
+    try {
+      await loadingTask?.destroy?.()
+    } catch {}
+    return ''
+  }
+}
+
+function extractSunatXmlSummary(bytes) {
+  try {
+    const xml = Buffer.from(bytes).toString('utf8').slice(0, 250_000)
+    if (!/<(?:Invoice|CreditNote|Boleta)/i.test(xml) && !/PayableAmount/i.test(xml)) return ''
+    const payable = /<(?:\w+:)?PayableAmount[^>]*currencyID=["']([A-Z]{3})["'][^>]*>([\d.,]+)</i.exec(xml)
+    if (!payable) return ''
+    const supplier = /<(?:\w+:)?AccountingSupplierParty[\s\S]{0,1500}?<(?:\w+:)?RegistrationName[^>]*>(?:<!\[CDATA\[)?([^<\]]+)/i.exec(xml)?.[1]?.trim() || ''
+    const issueDate = /<(?:\w+:)?IssueDate[^>]*>(\d{4}-\d{2}-\d{2})</i.exec(xml)?.[1] || ''
+    const [yyyy, mm, dd] = issueDate ? issueDate.split('-') : []
+    return [supplier ? `Comercio: ${supplier}` : '', dd ? `Fecha: ${dd}/${mm}/${yyyy}` : '', `Total: ${payable[1]} ${payable[2]}`].filter(Boolean).join('\n')
+  } catch {
+    return ''
+  }
+}
+
+async function supplementAttachments(baseBody, attachments = []) {
+  if (!Array.isArray(attachments) || !attachments.length) return baseBody
+  const hasClearAmount = /(?:S\/\.?|PEN|USD|US\$|\$)\s*\d+[.,]\d{2}/i.test(baseBody)
+  const extras = []
+  for (const att of attachments.slice(0, 4)) {
+    const name = String(att?.filename || '')
+    const mime = String(att?.mimeType || '').toLowerCase()
+    if (!att?.content) continue
+    if (mime.includes('xml') || /\.xml$/i.test(name)) {
+      const xmlSummary = extractSunatXmlSummary(att.content)
+      if (xmlSummary) extras.push(xmlSummary)
+    } else if ((!hasClearAmount || baseBody.length < 500) && (mime === 'application/pdf' || /\.pdf$/i.test(name))) {
+      const pdfText = await extractPdfBufferText(att.content)
+      if (pdfText) extras.push(pdfText)
+    }
+  }
+  if (!extras.length) return baseBody
+  return `${baseBody}\n\n${extras.join('\n\n')}`.trim().slice(0, MAX_BODY)
+}
+
 /** Un aviso completo (como va adjunto en un lote o como lo entrega Gmail): lo que se lee de él y su clave. */
 async function noticeOf(raw) {
   const inner = await PostalMime.parse(raw, { maxRfc822NestingDepth: 0 })
   const date = Date.parse(inner.date || '')
+  const initialBody = bestMailBody(inner.text, inner.html)
+  const body = await supplementAttachments(initialBody, inner.attachments)
   const item = {
     sender: senderOf(inner.from),
     subject: oneLine(inner.subject, 200),
     date: Number.isFinite(date) ? new Date(date).toISOString() : '',
-    body: bestMailBody(inner.text, inner.html),
+    body,
   }
   return { ...item, key: messageKey({ ...item, messageId: inner.messageId }) }
 }
@@ -333,6 +430,7 @@ async function receive(data) {
     : []
   const images = []
   let pdf = null
+  let pdfBytes = null
   for (const file of listed) {
     const mime = mimeOf(file)
     if (IMAGE.test(mime) && images.length < MAX_MAIL_PHOTOS) {
@@ -341,16 +439,22 @@ async function receive(data) {
       if (bytes) images.push(`data:${mime};base64,${bytes.toString('base64')}`)
     } else if (mime === 'application/pdf' && !pdf) {
       const bytes = await download(file.download_url, MAX_PDF_BYTES)
-      if (bytes) pdf = { name: String(file.filename || 'adjunto.pdf').slice(0, 120), data: `data:application/pdf;base64,${bytes.toString('base64')}` }
+      if (bytes) {
+        pdfBytes = bytes
+        pdf = { name: String(file.filename || 'adjunto.pdf').slice(0, 120), data: `data:application/pdf;base64,${bytes.toString('base64')}` }
+      }
     }
   }
+  const finalBody = pdfBytes
+    ? await supplementAttachments(body, [{ filename: pdf?.name || 'adjunto.pdf', mimeType: 'application/pdf', content: pdfBytes }])
+    : body
 
   let id
   try {
     id = Number(
       pdb
         .prepare('INSERT INTO inbox_mails (user_id, resend_id, sender, subject, body, doc_name, doc_data, message_key, mail_date, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(userId, resendId, sender, subject, body, pdf?.name || '', pdf?.data || '', key, mailDate, nowIso()).lastInsertRowid,
+        .run(userId, resendId, sender, subject, finalBody, pdf?.name || '', pdf?.data || '', key, mailDate, nowIso()).lastInsertRowid,
     )
   } catch {
     return { note: 'repetido' }
@@ -616,7 +720,9 @@ export function mountCorreo(app, { requireUser, onMail }) {
     const auto = Boolean(onMail)
     const token = boxOf(req.user.id)
     const address = MAIL_INBOX ? addressOf(token) : ''
-    const box = pdb.prepare('SELECT welcomed_at, welcome_answer, gmail_sync_at, apps_rescanned_at, catalog_v2_at FROM mail_boxes WHERE user_id = ?').get(req.user.id)
+    const box = pdb
+      .prepare('SELECT welcomed_at, welcome_answer, gmail_sync_at, apps_rescanned_at, catalog_v2_at, catalog_v3_at, catalog_v4_at FROM mail_boxes WHERE user_id = ?')
+      .get(req.user.id)
     // ¿Ya llegó al menos un pago reenviado automáticamente (no el código de Gmail ni una lectura de Gmail)?
     const lastInbound = pdb
       .prepare("SELECT MAX(created_at) AS at FROM inbox_mails WHERE user_id = ? AND resend_id NOT LIKE 'gmail:%' AND sender NOT LIKE '%forwarding-noreply@google.com%'")
@@ -637,7 +743,7 @@ export function mountCorreo(app, { requireUser, onMail }) {
       gmail,
       gmail_days: GMAIL_DAYS,
       gmail_sync_at: box?.gmail_sync_at || '',
-      apps_rescanned: Boolean(box?.catalog_v2_at),
+      apps_rescanned: Boolean(box?.catalog_v4_at),
     })
   })
 
@@ -653,8 +759,8 @@ export function mountCorreo(app, { requireUser, onMail }) {
     if (!(await gmailTokenOk(token))) return res.status(401).json({ error: 'El permiso de Google venció o no es válido. Vuelve a conectar tu Gmail.' })
 
     boxOf(req.user.id)
-    const box = pdb.prepare('SELECT catalog_v2_at FROM mail_boxes WHERE user_id = ?').get(req.user.id)
-    const needRecovery = !box?.catalog_v2_at || req.body?.force === true
+    const box = pdb.prepare('SELECT catalog_v4_at FROM mail_boxes WHERE user_id = ?').get(req.user.id)
+    const needRecovery = !box?.catalog_v4_at || req.body?.force === true
     const days = Math.max(1, Math.min(62, Math.round(Number(req.body?.days) || GMAIL_DAYS)))
 
     let combined
@@ -688,7 +794,7 @@ export function mountCorreo(app, { requireUser, onMail }) {
 
     if (!ids.length) {
       if (needRecovery) {
-        pdb.prepare('UPDATE mail_boxes SET catalog_v2_at = ?, apps_rescanned_at = ? WHERE user_id = ?').run(syncedAt, syncedAt, req.user.id)
+        pdb.prepare('UPDATE mail_boxes SET catalog_v4_at = ?, catalog_v3_at = ?, catalog_v2_at = ?, apps_rescanned_at = ? WHERE user_id = ?').run(syncedAt, syncedAt, syncedAt, syncedAt, req.user.id)
       }
       return res.json({ id: null, total: 0, checked: combined.length, up_to_date: true, gmail_sync_at: syncedAt })
     }
@@ -712,7 +818,7 @@ export function mountCorreo(app, { requireUser, onMail }) {
           const finishedBundle = bundleState(pdb.prepare('SELECT bundle FROM inbox_mails WHERE id = ?').get(id)?.bundle)
           if (finishedBundle && !finishedBundle.over && !finishedBundle.failed) {
             const doneAt = nowIso()
-            pdb.prepare('UPDATE mail_boxes SET catalog_v2_at = ?, apps_rescanned_at = ? WHERE user_id = ?').run(doneAt, doneAt, userId)
+            pdb.prepare('UPDATE mail_boxes SET catalog_v4_at = ?, catalog_v3_at = ?, catalog_v2_at = ?, apps_rescanned_at = ? WHERE user_id = ?').run(doneAt, doneAt, doneAt, doneAt, userId)
             notifyUser(userId, 'correo')
           }
         }
