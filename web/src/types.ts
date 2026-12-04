@@ -354,6 +354,10 @@ export interface FinEntry {
   reviewed: boolean
   /** Tiene el aviso de su banco (lo anotó un correo o un correo se le unió). */
   from_mail: boolean
+  /** Es una transferencia de la que se sabe a dónde fue: se puede marcar «fue a una cuenta mía». */
+  can_own?: boolean
+  /** En una transferencia leída de un correo, los dígitos de la cuenta destino (solo al crearla). */
+  to_account?: string
   lines: FinLine[]
 }
 
@@ -362,6 +366,8 @@ export interface FinState {
   entries: FinEntry[]
   /** Movimientos anotados solos que faltan confirmar, por mes y tipo (también fuera del mes que se mira). */
   unreviewed: { month: string; kind: FinKind; count: number }[]
+  /** Cuentas que la persona marcó como suyas: las transferencias hacia ellas no se anotan como gasto. */
+  own_accounts?: { key: string; label: string }[]
   catalog: { gasto: string[]; rubros: string[]; ingreso: string[]; lineasIngreso: string[]; inversion: string[] }
   ai: boolean
 }
@@ -369,6 +375,7 @@ export interface FinState {
 /** Borrador que devuelve la lectura de una boleta, para revisar antes de guardar. */
 export interface FinDraft {
   merchant: string
+  to_account?: string
   date: string
   concept: string
   category: string
@@ -402,6 +409,8 @@ export interface MailBundle {
   added: number
   merged: number
   none: number
+  /** Transferencias a una cuenta que la persona marcó como suya: no se anotaron. */
+  own?: number
   failed: number
   repeated: number
   old: number
@@ -420,7 +429,7 @@ export interface InboxMail {
   /** Si es el correo con el que Gmail pide confirmar el reenvío: su código y la cuenta que lo pidió. */
   confirm: { code: string; account: string } | null
   /** Qué pasó al leerlo solo: se anotó, ese pago ya estaba anotado, no era un pago, o '' si espera a la persona. */
-  auto: '' | 'anotado' | 'unido' | 'sin pago' | 'lote'
+  auto: '' | 'anotado' | 'unido' | 'sin pago' | 'propia' | 'lote'
   /** Si trajo varios correos adjuntos (la importación de los últimos 2 meses): cómo va su lectura. */
   bundle: MailBundle | null
   /** El movimiento de Mis finanzas en que quedó (null si no hay o ya se borró). */

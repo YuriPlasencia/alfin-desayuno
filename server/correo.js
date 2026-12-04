@@ -75,8 +75,9 @@ function addColumns(table, columns) {
   }
 }
 addColumns('inbox_mails', [
-  // auto: qué pasó al leerlo solo: 'anotado', 'unido' (ese pago ya estaba), 'sin pago', 'lote' (traía
-  // varios correos adjuntos, ver bundle) o '' (espera a la persona).
+  // auto: qué pasó al leerlo solo: 'anotado', 'unido' (ese pago ya estaba), 'sin pago', 'propia' (una
+  // transferencia a una cuenta de la misma persona), 'lote' (traía varios correos adjuntos, ver bundle)
+  // o '' (espera a la persona).
   ['auto', "TEXT NOT NULL DEFAULT ''"],
   // entry_id: el movimiento de Mis finanzas en que quedó.
   ['entry_id', 'INTEGER'],
@@ -349,7 +350,7 @@ async function receive(data) {
  */
 function makeRoom(userId) {
   if (pdb.prepare('SELECT COUNT(*) AS n FROM inbox_mails WHERE user_id = ?').get(userId).n < MAX_MAILS) return true
-  const old = pdb.prepare("SELECT id FROM inbox_mails WHERE user_id = ? AND (finanzas_at != '' OR auto = 'sin pago') ORDER BY id LIMIT 1").get(userId)
+  const old = pdb.prepare("SELECT id FROM inbox_mails WHERE user_id = ? AND (finanzas_at != '' OR auto IN ('sin pago', 'propia')) ORDER BY id LIMIT 1").get(userId)
   if (!old) return false
   pdb.prepare('DELETE FROM inbox_mails WHERE id = ?').run(old.id)
   return true
@@ -387,7 +388,8 @@ function finishUnread(id) {
   return 'lote sin lectura'
 }
 
-const emptyStats = (total) => ({ total, done: 0, added: 0, merged: 0, none: 0, failed: 0, repeated: 0, old: 0, over: 0, finished: false, updated_at: nowIso() })
+// own: transferencias a una cuenta que la persona marcó como suya (no son gastos y no se anotan).
+const emptyStats = (total) => ({ total, done: 0, added: 0, merged: 0, none: 0, own: 0, failed: 0, repeated: 0, old: 0, over: 0, finished: false, updated_at: nowIso() })
 
 /**
  * Lee uno por uno los avisos de un lote y anota cada pago en Mis finanzas (onMail es registerMail).
@@ -424,6 +426,7 @@ async function processBundle(id, items, onMail) {
     if (state === 'anotado') stats.added += 1
     else if (state === 'unido') stats.merged += 1
     else if (state === 'sin pago') stats.none += 1
+    else if (state === 'propia') stats.own += 1
     else stats.failed += 1
     // Solo lo que se pudo leer queda como visto: si Claude falló, reenviar el lote lo intenta de nuevo.
     if (state) pdb.prepare("INSERT OR IGNORE INTO mail_seen (user_id, message_key, via, created_at) VALUES (?, ?, 'lote', ?)").run(user.id, item.key, nowIso())

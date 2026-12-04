@@ -367,7 +367,8 @@ export function initialsOf(name: string): string {
   const words = name
     .replace(/\([^)]*\)?/g, ' ')
     .split(/[^\p{L}\p{N}]+/u)
-    .filter((word) => word && !SKIP.has(plain(word)))
+    // Un número suelto (el de una cuenta, el de una tienda) no es una inicial.
+    .filter((word) => word && !/^\d+$/.test(word) && !SKIP.has(plain(word)))
   const picked = (words.length ? words : name.trim().split(/\s+/)).slice(0, 2)
   return picked.map((word) => word[0]?.toUpperCase() || '').join('')
 }
@@ -378,9 +379,15 @@ export function initialsOf(name: string): string {
  * marcas de cada empresa; esto es propio de Juntay y sirve para cualquier comercio.
  */
 export function MerchantArt({ name, category, kind = 'gasto', size = 40, badge = size >= 36 }: { name: string; category: string; kind?: ArtKind; size?: number; badge?: boolean }) {
-  const initials = initialsOf(name)
+  // «Cuenta ···1234» no es el nombre de nadie: una transferencia así lleva la imagen de su tipo.
+  const initials = /^cuenta\b/i.test(name.trim()) ? '' : initialsOf(name)
   // Sin nombre de comercio se muestra la imagen del tipo.
-  if (!initials) return <CategoryArt name={category} kind={kind} size={size} />
+  if (!initials)
+    return (
+      <span className="shop-art" style={{ width: size, height: size }} aria-hidden="true">
+        <CategoryArt name={category} kind={kind} size={size} />
+      </span>
+    )
   const tone = artOf(category, kind).tone
   return (
     <span className="shop-art" style={{ width: size, height: size }} aria-hidden="true">

@@ -236,7 +236,7 @@ function GmailConnect({ clientId, days, onStarted }: { clientId: string; days: n
         </p>
       ) : null}
       <p className="small muted">
-        Estamos en piloto: Google avisa que todavía no verificó a Juntay. Para seguir, toca «Configuración avanzada» y luego «Ir a Juntay».
+        Estamos en piloto: Google avisa que todavía no verificó a Juntay. Para seguir, toca «Configuración avanzada» y luego «Ir a juntay.pe».
       </p>
     </>
   )
@@ -440,7 +440,7 @@ export function MailInbox({ onImported }: { onImported?: () => void }) {
   // El correo con el código de Gmail no es un pago: no cuenta entre los que faltan revisar.
   const payments = box.mails.filter((mail) => !mail.confirm)
   // Por revisar: los que no se anotaron solos ni se descartaron por no traer un pago (una importación se lee sola).
-  const pending = payments.filter((mail) => !mail.finanzas_at && mail.auto !== 'sin pago' && mail.auto !== 'lote').length
+  const pending = payments.filter((mail) => !mail.finanzas_at && mail.auto !== 'sin pago' && mail.auto !== 'propia' && mail.auto !== 'lote').length
   const total = box.mails.length
   const onlyCode = Boolean(confirm) && !payments.length
   const hint = !total ? (box.gmail ? 'Conecta tu Gmail o reenvía tus avisos' : 'Reenvía los de tu banco, Yape o delivery') : onlyCode ? 'Llegó el código de Gmail' : pending ? `${pending} por revisar` : total === 1 ? '1 correo guardado' : `${total} correos guardados`
@@ -577,6 +577,8 @@ export function MailInbox({ onImported }: { onImported?: () => void }) {
                       <span className="badge tone-info">Ya estaba anotado</span>
                     ) : mail.auto === 'sin pago' && !mail.finanzas_at ? (
                       <span className="badge tone-muted">No es un pago</span>
+                    ) : mail.auto === 'propia' && !mail.finanzas_at ? (
+                      <span className="badge tone-muted">Entre tus cuentas</span>
                     ) : mail.finanzas_at ? (
                       <span className="badge tone-info">En finanzas</span>
                     ) : (
@@ -612,6 +614,7 @@ function BundleSummary({ bundle }: { bundle: MailBundle }) {
     [bundle.added, 'pago anotado, por revisar en tus finanzas', 'pagos anotados, por revisar en tus finanzas'],
     [bundle.merged, 'ya estaba anotado (se unió a su movimiento)', 'ya estaban anotados (se unieron a su movimiento)'],
     [bundle.none, 'no era un pago', 'no eran un pago'],
+    [bundle.own || 0, 'fue a una cuenta tuya: no es un gasto', 'fueron a cuentas tuyas: no son gastos'],
     [bundle.repeated, 'ya se había leído antes', 'ya se habían leído antes'],
     [bundle.old, 'es de hace más de 2 meses: no se leyó', 'son de hace más de 2 meses: no se leyeron'],
     [bundle.over, `pasó el tope de lectura: ${gmail ? 'conecta tu Gmail mañana' : 'reenvíalo mañana'}`, `pasaron el tope de lectura: ${gmail ? 'conecta tu Gmail mañana' : 'reenvíalos mañana'}`],
@@ -686,6 +689,7 @@ function MailActions({ mail, onClose, onRemoved }: { mail: InboxMail; onClose: (
     mail.photos ? `${mail.photos === 1 ? 'Su foto adjunta está' : `Sus ${mail.photos} fotos adjuntas están`} en Mis fotos.` : '',
     mail.finanzas_at && !mail.auto ? `Lo llevaste a tus finanzas el ${when(mail.finanzas_at)}.` : '',
     mail.auto === 'sin pago' && !mail.finanzas_at ? 'Juntay no encontró un pago en este correo. Si lo hay, llévalo a tus finanzas.' : '',
+    mail.auto === 'propia' && !mail.finanzas_at ? 'Es una transferencia a una cuenta que marcaste como tuya: no se anotó como gasto.' : '',
   ].filter(Boolean)
   const entry = mail.entry
 

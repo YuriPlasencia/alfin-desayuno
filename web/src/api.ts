@@ -158,6 +158,10 @@ export const finanzas = {
   reviewed: (ids: number[]) => request<{ ok: boolean }>('/api/finanzas/revisados', json({ ids })),
   update: (id: number, body: Partial<FinEntry>) => request<{ ok: boolean }>(`/api/finanzas/entries/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   remove: (id: number) => request<{ ok: boolean }>(`/api/finanzas/entries/${id}`, { method: 'DELETE' }),
+  /** «Fue a una cuenta mía»: quita de los gastos las transferencias a esa cuenta y la recuerda. */
+  own: (id: number) => request<{ ok: boolean; label: string; removed: number }>(`/api/finanzas/entries/${id}/propia`, { method: 'POST' }),
+  /** Deja de tratar una cuenta como propia. */
+  removeOwn: (key: string) => request<{ ok: boolean }>('/api/finanzas/cuentas-propias', { method: 'DELETE', body: JSON.stringify({ key }) }),
   doc: (id: number) => request<{ mime: string; data: string }>(`/api/finanzas/docs/${id}`),
   /** Lee una boleta: devuelve un borrador para revisar (no guarda el movimiento). */
   scan: (body: { kind: 'ingreso' | 'gasto'; file: string; text?: string; image?: string }) =>

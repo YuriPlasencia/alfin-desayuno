@@ -165,6 +165,26 @@
   text-align: center;
 }
 
+/* Las cuentas propias, al pie de Gastos. */
+.fin-own ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fin-own li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.fin-own li span {
+  font-weight: 600;
+  color: var(--ink);
+}
+
 /* Las iniciales de un comercio, con la imagen de su tipo como distintivo en la esquina. */
 .shop-art {
   position: relative;

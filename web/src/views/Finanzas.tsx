@@ -265,6 +265,8 @@ export function Finanzas({ events = [], sharedPhoto = null, name = '' }: { event
             otherMonths={state.unreviewed.filter((u) => u.kind === KIND_OF[tab] && u.month !== month).map((u) => u.month)}
             onMonth={setMonth}
             onConfirm={confirmAll}
+            ownAccounts={KIND_OF[tab] === 'gasto' ? state.own_accounts || [] : []}
+            onRemoveOwn={(key) => void finanzas.removeOwn(key).then(load).catch(() => {})}
           />
         )}
 
@@ -278,11 +280,11 @@ export function Finanzas({ events = [], sharedPhoto = null, name = '' }: { event
             inboxMail.current = null
             setEditing(null)
           }}
-          onSaved={(saved) => {
+          onSaved={(saved, message) => {
             if (inboxPhoto.current) void fotos.mark(inboxPhoto.current, { finanzas: true }).catch(() => {})
             if (inboxMail.current) void correo.mark(inboxMail.current, saved?.id).catch(() => {})
             // Ese pago ya estaba anotado por la otra vía (la boleta o el aviso del banco): quedó uno solo.
-            setNotice(saved?.merged ? 'Este pago ya estaba anotado: se unieron y quedó uno solo.' : null)
+            setNotice(message ?? (saved?.merged ? 'Este pago ya estaba anotado: se unieron y quedó uno solo.' : null))
             inboxPhoto.current = null
             inboxMail.current = null
             setEditing(null)
@@ -590,6 +592,8 @@ function Movements({
   otherMonths,
   onMonth,
   onConfirm,
+  ownAccounts,
+  onRemoveOwn,
 }: {
   kind: FinKind
   entries: FinEntry[]
@@ -601,6 +605,9 @@ function Movements({
   otherMonths: string[]
   onMonth: (month: string) => void
   onConfirm: (ids: number[]) => void
+  /** Cuentas que la persona marcó como suyas (solo en Gastos). */
+  ownAccounts: { key: string; label: string }[]
+  onRemoveOwn: (key: string) => void
 }) {
   const input = useRef<HTMLInputElement>(null)
   const isIncome = kind === 'ingreso'
@@ -668,6 +675,24 @@ function Movements({
       ) : (
         <ExpenseViews entries={entries} onOpen={onOpen} />
       )}
+      {ownAccounts.length ? (
+        <details className="mail-help small fin-own">
+          <summary>
+            {ownAccounts.length === 1 ? 'Mi cuenta' : 'Mis cuentas'} ({ownAccounts.length})
+          </summary>
+          <p>Las transferencias a {ownAccounts.length === 1 ? 'esta cuenta' : 'estas cuentas'} no se anotan como gasto: es plata tuya que cambia de sitio.</p>
+          <ul>
+            {ownAccounts.map((account) => (
+              <li key={account.key}>
+                <span>{account.label}</span>
+                <button type="button" className="link-btn" onClick={() => onRemoveOwn(account.key)}>
+                  Ya no es mía
+                </button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
     </div>
   )
 }
@@ -933,8 +958,8 @@ function EntryEditor({
   /** El correo de la lista del que sale este movimiento, si la persona lo trajo de ahí. */
   mailId: number | null
   onClose: () => void
-  /** saved: el movimiento creado (merged: se unió con uno que ya estaba). Sin valor al editar o borrar. */
-  onSaved: (saved?: { id: number; merged: boolean }) => void
+  /** saved: el movimiento creado (merged: se unió con uno que ya estaba). Sin valor al editar o borrar. message: qué avisar. */
+  onSaved: (saved?: { id: number; merged: boolean }, message?: string) => void
 }) {
   const { kind, entry, draft } = editing
   const base = entry ?? draft
@@ -971,6 +996,7 @@ function EntryEditor({
       current_value: isInvest && current !== '' ? Number(current) : null,
       note: note.trim(),
       account: isInvest ? '' : account.trim(),
+      to_account: draft?.to_account || '',
       lines: isInvest ? [] : lines.filter((l) => l.description.trim() || l.amount),
     }
     try {
@@ -991,6 +1017,21 @@ function EntryEditor({
     setBusy(true)
     await finanzas.remove(entry.id).catch(() => {})
     onSaved()
+  }
+
+  // La transferencia fue a una cuenta de la misma persona: no es un gasto. Se quita y se recuerda la cuenta.
+  const markOwn = async () => {
+    const ask = '¿Esta transferencia fue a una cuenta tuya?\n\nSe quita de tus gastos, junto con las demás transferencias a esa misma cuenta, y las próximas ya no se anotarán como gasto.'
+    if (!entry || !window.confirm(ask)) return
+    setBusy(true)
+    setMessage(null)
+    try {
+      const result = await finanzas.own(entry.id)
+      onSaved(undefined, `«${result.label}» quedó como cuenta tuya: ${result.removed === 1 ? 'se quitó 1 transferencia' : `se quitaron ${result.removed} transferencias`} de tus gastos.`)
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'No se pudo guardar')
+      setBusy(false)
+    }
   }
 
   const title = entry ? 'Editar' : draft ? 'Revisa lo que se leyó' : isIncome ? 'Nuevo ingreso' : isInvest ? 'Nueva inversión' : 'Nuevo gasto'
@@ -1029,6 +1070,14 @@ function EntryEditor({
     >
       <div className="form-grid">
         {editing.warning ? <p className="fin-note small">{editing.warning}</p> : null}
+        {entry?.can_own ? (
+          <p className="fin-note small">
+            ¿Es plata que pasaste a otra cuenta tuya? Entonces no es un gasto.{' '}
+            <button type="button" className="link-btn" disabled={busy} onClick={() => void markOwn()}>
+              Fue a una cuenta mía
+            </button>
+          </p>
+        ) : null}
         <div className="form-row">
           <Field label={isInvest ? 'Tipo' : 'Categoría'}>
             <Select value={category} onChange={(e) => setCategory(e.target.value)}>
