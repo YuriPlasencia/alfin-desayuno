@@ -237,11 +237,41 @@
   animation: lp-rise 900ms var(--l-out) both;
 }
 
-.lp-hero-text p {
+.lp-hero-sub {
   max-width: 50ch;
   text-wrap: pretty;
   font-size: 20px;
   line-height: 1.4;
+}
+
+/* «Se conecta con Gmail y Outlook»: los dos nombres van en blanco lleno, lo más visible tras el titular. */
+.lp-hero-mail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.lp-hero-mail span {
+  margin-right: 2px;
+}
+
+.lp-hero-mail strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  background: #fff;
+  color: var(--ink);
+  font-weight: 800;
+}
+
+.lp-hero-mail svg {
+  color: var(--blue);
 }
 
 .lp-hero-go {
@@ -1332,8 +1362,19 @@
     font-size: 6vw;
   }
 
-  .lp-hero-text p {
+  .lp-hero-sub,
+  .lp-hero-mail {
     font-size: var(--t-body);
+  }
+
+  .lp-hero-mail strong {
+    min-height: 40px;
+    padding: 0 12px;
+  }
+
+  /* En el celular: la frase arriba y los dos correos juntos debajo. */
+  .lp-hero-mail span {
+    flex-basis: 100%;
   }
 
   .lp-ui-shot {

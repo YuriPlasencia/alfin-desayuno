@@ -82,7 +82,7 @@ const SOURCES: Source[] = [
       ],
     },
     row: { kind: 'Gasto', what: 'Botica San Juan', category: 'Salud', account: 'Crédito ···1234', date: '2 dic', amount: 'S/ 45.90' },
-    fact: 'Reenvías el aviso a tu dirección de Juntay y el consumo se anota con la tarjeta que usaste.',
+    fact: 'Tu Gmail o tu Outlook se lo reenvía solo a Juntay, y el consumo se anota con la tarjeta que usaste.',
   },
   {
     id: 'plin',
@@ -301,7 +301,19 @@ export function Landing({ onEnter, login }: { onEnter: () => void; login: ReactN
             Tus gastos <br />
             se anotan solos
           </h1>
-          <p>Toma la foto de una boleta o reenvía el aviso de tu banco, Yape o Plin. Juntay lee el monto y arma tus cuentas del mes, en soles.</p>
+          {/* Lo primero que se resalta: funciona con el correo que la persona ya usa. */}
+          <p className="lp-hero-mail">
+            <span>Se conecta con</span>
+            <strong>
+              <Icon name="mail" size={20} /> Gmail
+            </strong>
+            <strong>
+              <Icon name="mail" size={20} /> Outlook
+            </strong>
+          </p>
+          <p className="lp-hero-sub">
+            Los avisos de tu banco, Yape o Plin llegan solos desde tu correo. O toma la foto de una boleta: Juntay lee el monto y arma tus cuentas del mes, en soles.
+          </p>
           <div className="lp-hero-go">
             <button type="button" className="lp-btn" onClick={onEnter}>
               Crear mi cuenta
@@ -366,7 +378,7 @@ export function Landing({ onEnter, login }: { onEnter: () => void; login: ReactN
             <ol className="lp-how-steps">
               <li data-rise>
                 <strong>Junta</strong>
-                <span>La foto de una boleta, un PDF, una captura o el correo de un pago que reenvías.</span>
+                <span>Los avisos de pago que te llegan a Gmail u Outlook, la foto de una boleta, un PDF o una captura.</span>
               </li>
               <li data-rise>
                 <strong>Lee</strong>
@@ -501,11 +513,11 @@ export function Landing({ onEnter, login }: { onEnter: () => void; login: ReactN
             <div className="lp-safe-right">
               <div data-rise>
                 <h3>Tú eliges qué llega</h3>
-                <p>Juntay lee solo lo que tú le mandas: la foto que tomas y los correos que reenvías a tu dirección. No se conecta a tu correo ni lo revisa.</p>
+                <p>Gmail u Outlook le reenvían a Juntay solo los avisos de pago que tú eliges, con una regla que creas una vez. Juntay no entra a tu buzón ni lee lo demás.</p>
               </div>
               <div data-rise>
                 <h3>Sin claves del banco</h3>
-                <p>Nunca te pedimos la clave de tu banco, de Yape ni de tu correo. Juntay no mueve plata: solo anota lo que ya pagaste o te pagaron.</p>
+                <p>Nunca te pedimos la clave de tu banco, de Yape ni de tu correo, tampoco para conectarlo. Juntay no mueve plata: solo anota lo que ya pagaste o te pagaron.</p>
               </div>
               <a className="lp-btn" href="/privacidad" data-rise>
                 Leer la política de privacidad

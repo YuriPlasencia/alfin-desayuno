@@ -170,7 +170,7 @@ function saveLastLogin(name: string, email: string) {
 /** Lo que se puede hacer con Juntay: se muestra junto al cuadro para entrar. */
 const CAN_DO: { icon: IconName; text: string }[] = [
   { icon: 'camera', text: 'Toma la foto de una boleta: Juntay lee el monto y cada producto' },
-  { icon: 'mail', text: 'Reenvía los avisos de tu banco, Yape o Plin: se anotan solos' },
+  { icon: 'mail', text: 'Conecta tu Gmail u Outlook: los avisos de tu banco, Yape o Plin se anotan solos' },
   { icon: 'chart', text: 'Ve en qué se va tu plata y cuánto te queda cada mes' },
   { icon: 'target', text: 'Calcula la cuota de un préstamo o la TIR de un proyecto' },
   { icon: 'users', text: 'Y la vaca del grupo: eventos con tu familia, tu trabajo o tus amigos' },
