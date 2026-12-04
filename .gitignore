@@ -18,3 +18,4 @@ respaldo-*.json
 
 # Notas y claves personales: nunca al repositorio
 me/
+.taste-skill/

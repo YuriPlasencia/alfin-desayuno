@@ -3,13 +3,13 @@ import { platform } from '../api'
 import { Brand } from '../components/brand'
 import { COMMERCIAL_HREF, COMMERCIAL_LABEL, DataPermission } from '../components/DataPermission'
 import { MailWelcome } from '../components/MailInbox'
-import { PhotoInbox } from '../components/PhotoInbox'
 import { Avatar, Button, Field, Icon, Input, Modal, type IconName } from '../components/ui'
 import { daysUntil, formatLongDate } from '../lib/format'
 import { CATEGORIES, CATEGORY_IDS, EVENT_KINDS, isPersonal, readCategory, saveCategory } from '../lib/categories'
 import { takeSharedPhoto } from '../lib/shared'
 import { Calculadora } from './Calculadora'
 import { Finanzas } from './Finanzas'
+import { Landing } from './Landing'
 import type { EventCategory, EventSummary, EventType, InboxPhoto, User } from '../types'
 
 declare global {
@@ -17,8 +17,18 @@ declare global {
     google?: {
       accounts: {
         id: {
-          initialize: (options: { client_id: string; callback: (response: { credential: string }) => void }) => void
+          initialize: (options: {
+            client_id: string
+            callback: (response: { credential: string }) => void
+            auto_select?: boolean
+            cancel_on_tap_outside?: boolean
+            context?: 'signin' | 'signup' | 'use'
+            itp_support?: boolean
+            use_fedcm_for_prompt?: boolean
+          }) => void
           renderButton: (element: HTMLElement, options: Record<string, unknown>) => void
+          prompt: () => void
+          cancel: () => void
         }
       }
     }
@@ -56,15 +66,29 @@ function goTo(path: string) {
   window.location.href = path
 }
 
-/** Botón oficial de Google (Google Identity Services). */
-function GoogleButton({ clientId, onCredential }: { clientId: string; onCredential: (credential: string) => void }) {
+/**
+ * Botón oficial de Google (Google Identity Services). Con `oneTap`, además sale arriba el aviso
+ * «Continuar como…» a quien ya tiene abierta su cuenta de Google en el navegador: entra de un toque.
+ */
+function GoogleButton({ clientId, onCredential, oneTap = false }: { clientId: string; onCredential: (credential: string) => void; oneTap?: boolean }) {
   const box = useRef<HTMLDivElement>(null)
   const [failed, setFailed] = useState(false)
+  // La respuesta de Google usa siempre la función más reciente (p. ej. con la casilla ya marcada),
+  // sin volver a dibujar el botón ni repetir el aviso en cada cambio.
+  const latest = useRef(onCredential)
+  latest.current = onCredential
 
   useEffect(() => {
     const render = () => {
       if (!window.google || !box.current) return
-      window.google.accounts.id.initialize({ client_id: clientId, callback: (response) => onCredential(response.credential) })
+      window.google.accounts.id.initialize({
+        client_id: clientId,
+        callback: (response) => latest.current(response.credential),
+        cancel_on_tap_outside: false,
+        context: 'signin',
+        itp_support: true,
+        use_fedcm_for_prompt: true,
+      })
       window.google.accounts.id.renderButton(box.current, {
         theme: 'outline',
         size: 'large',
@@ -73,15 +97,24 @@ function GoogleButton({ clientId, onCredential }: { clientId: string; onCredenti
         locale: 'es',
         width: 300,
       })
+      if (oneTap) window.google.accounts.id.prompt()
     }
-    if (window.google) return render()
+    // Al salir de la pantalla (ya entró, o fue a otra parte) el aviso se retira.
+    const hide = () => {
+      if (oneTap) window.google?.accounts.id.cancel()
+    }
+    if (window.google) {
+      render()
+      return hide
+    }
     const script = document.createElement('script')
     script.src = 'https://accounts.google.com/gsi/client'
     script.async = true
     script.onload = render
     script.onerror = () => setFailed(true)
     document.head.appendChild(script)
-  }, [clientId, onCredential])
+    return hide
+  }, [clientId, oneTap])
 
   return failed ? <p className="gate-error">No se pudo cargar el ingreso con Google. Revisa tu conexión.</p> : <div ref={box} className="google-btn" />
 }
@@ -143,7 +176,8 @@ const CAN_DO: { icon: IconName; text: string }[] = [
   { icon: 'users', text: 'Y la vaca del grupo: eventos con tu familia, tu trabajo o tus amigos' },
 ]
 
-function Login({ onLogged }: { onLogged: (user: User) => void }) {
+/** `bare`: solo el cuadro para entrar (va dentro de la portada), con el aviso de un toque de Google. */
+function Login({ onLogged, bare = false }: { onLogged: (user: User) => void; bare?: boolean }) {
   const [config, setConfig] = useState<{ googleClientId: string; nameLogin: boolean; emailVerify: boolean } | null>(null)
   const [name, setName] = useState(() => readLastLogin().name)
   const [email, setEmail] = useState(() => readLastLogin().email)
@@ -214,22 +248,24 @@ function Login({ onLogged }: { onLogged: (user: User) => void }) {
   }
 
   return (
-    <div className="portal-login">
+    <div className={bare ? undefined : 'portal-login'}>
       {/* Ya no se elige para qué es antes de entrar: se cuenta todo lo que se puede hacer. */}
-      <section className="board portal-hero">
-        <h1 className="board-title">Tus finanzas al día, con una foto o un correo</h1>
-        <p className="board-sub">Juntay anota tus gastos e ingresos por ti y te muestra en qué se va tu plata. Tú solo revisas.</p>
-        <ul className="portal-points">
-          {CAN_DO.map((point) => (
-            <li key={point.text}>
-              <Icon name={point.icon} size={18} /> {point.text}
-            </li>
-          ))}
-        </ul>
-      </section>
+      {bare ? null : (
+        <section className="board portal-hero">
+          <h1 className="board-title">Tus finanzas al día, con una foto o un correo</h1>
+          <p className="board-sub">Juntay anota tus gastos e ingresos por ti y te muestra en qué se va tu plata. Tú solo revisas.</p>
+          <ul className="portal-points">
+            {CAN_DO.map((point) => (
+              <li key={point.text}>
+                <Icon name={point.icon} size={18} /> {point.text}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
-      <section className="gate portal-access">
-        <h2 className="splash-title">{NEXT ? 'Entra para unirte al evento' : 'Entra a Juntay'}</h2>
+      <section className="gate portal-access" data-ui={bare ? '' : undefined}>
+        {bare ? <h3 className="splash-title">Entra a Juntay</h3> : <h2 className="splash-title">{NEXT ? 'Entra para unirte al evento' : 'Entra a Juntay'}</h2>}
         {config && !sentTo ? (
           <label className="portal-news portal-consent">
             <input type="checkbox" checked={commercial} onChange={(e) => setCommercial(e.target.checked)} />
@@ -239,7 +275,7 @@ function Login({ onLogged }: { onLogged: (user: User) => void }) {
           </label>
         ) : null}
         {config?.googleClientId ? (
-          <GoogleButton clientId={config.googleClientId} onCredential={(credential) => void finish(() => platform.loginGoogle(credential, commercial))} />
+          <GoogleButton clientId={config.googleClientId} oneTap={bare} onCredential={(credential) => void finish(() => platform.loginGoogle(credential, commercial))} />
         ) : null}
         {config?.googleClientId && !config.nameLogin ? (
           <p className="portal-privacy muted small">
@@ -684,6 +720,9 @@ export function Portal() {
 
   const needLogin = Boolean(state && !state.user && (wantLogin || route !== 'inicio'))
 
+  // Sin sesión, la portada de bienvenida ocupa toda la pantalla, con su propio encabezado.
+  if (state && !state.user && !needLogin) return <Landing onEnter={() => setWantLogin(true)} login={<Login bare onLogged={() => void load()} />} />
+
   return (
     <div className="portal">
       <header className="portal-top">
@@ -696,10 +735,6 @@ export function Portal() {
               Salir
             </Button>
           </div>
-        ) : state && !needLogin ? (
-          <button className="portal-enter" onClick={() => setWantLogin(true)}>
-            <Icon name="user" size={16} /> Entrar
-          </button>
         ) : null}
       </header>
 
@@ -737,20 +772,6 @@ export function Portal() {
             ) : null}
             <Finanzas events={state.events} sharedPhoto={sharedPhoto} name={state.user.name.split(' ')[0]} />
           </>
-        ) : route === 'inicio' ? (
-          <div className="stack fin-start">
-            <div className="page-head">
-              <div>
-                <h1>Tus finanzas, con una foto</h1>
-                <p className="muted">Toma la foto de una boleta o reenvía el correo de un pago: Juntay arma tus cuentas del mes.</p>
-              </div>
-            </div>
-            <PhotoInbox events={state.events} hero bare onGuest={() => setWantLogin(true)} />
-            <div className="shot-nav">
-              <Tile href="#/eventos" icon="users" title="Eventos" hint="La vaca del grupo" />
-              <Tile href="#/calculadora" icon="target" title="Calculadora" hint="Cuentas, cuotas y TIR" />
-            </div>
-          </div>
         ) : route === 'eventos' ? (
           <div className="stack fin-start">
             <Back href="#/">Mis finanzas</Back>
