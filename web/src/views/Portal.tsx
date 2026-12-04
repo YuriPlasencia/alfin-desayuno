@@ -176,8 +176,12 @@ const CAN_DO: { icon: IconName; text: string }[] = [
   { icon: 'users', text: 'Y la vaca del grupo: eventos con tu familia, tu trabajo o tus amigos' },
 ]
 
-/** `bare`: solo el cuadro para entrar (va dentro de la portada), con el aviso de un toque de Google. */
-function Login({ onLogged, bare = false }: { onLogged: (user: User) => void; bare?: boolean }) {
+/**
+ * La pantalla para entrar: a un lado la foto y lo que hace Juntay, al otro el cuadro para entrar,
+ * con el mismo estilo de la portada (landing.css). `bare`: solo el cuadro (va dentro de la portada),
+ * con el aviso de un toque de Google.
+ */
+function Login({ onLogged, bare = false, onBack, error }: { onLogged: (user: User) => void; bare?: boolean; onBack?: () => void; error?: string | null }) {
   const [config, setConfig] = useState<{ googleClientId: string; nameLogin: boolean; emailVerify: boolean } | null>(null)
   const [name, setName] = useState(() => readLastLogin().name)
   const [email, setEmail] = useState(() => readLastLogin().email)
@@ -248,22 +252,44 @@ function Login({ onLogged, bare = false }: { onLogged: (user: User) => void; bar
   }
 
   return (
-    <div className={bare ? undefined : 'portal-login'}>
+    <div className={bare ? undefined : 'lp lp-enter'}>
       {/* Ya no se elige para qué es antes de entrar: se cuenta todo lo que se puede hacer. */}
       {bare ? null : (
-        <section className="board portal-hero">
-          <h1 className="board-title">Tus finanzas al día, con una foto o un correo</h1>
-          <p className="board-sub">Juntay anota tus gastos e ingresos por ti y te muestra en qué se va tu plata. Tú solo revisas.</p>
-          <ul className="portal-points">
-            {CAN_DO.map((point) => (
-              <li key={point.text}>
-                <Icon name={point.icon} size={18} /> {point.text}
-              </li>
-            ))}
-          </ul>
-        </section>
+        <aside className="lp-enter-side">
+          <img src="/portada/piedras-apiladas.jpg" alt="" width={651} height={869} decoding="async" />
+          <div className="lp-hero-tint" aria-hidden="true" />
+          <div className="lp-enter-top">
+            <Brand />
+            {onBack ? (
+              <button type="button" className="lp-link" onClick={onBack}>
+                ← Volver a la portada
+              </button>
+            ) : null}
+          </div>
+          <div className="lp-enter-text">
+            <h1>
+              Junta tus cuentas <br />
+              en un solo lugar
+            </h1>
+            <p>Juntay anota tus gastos e ingresos por ti y te muestra en qué se va tu plata. Tú solo revisas.</p>
+            <ul className="lp-enter-points">
+              {CAN_DO.map((point) => (
+                <li key={point.text}>
+                  <Icon name={point.icon} size={20} /> {point.text}
+                </li>
+              ))}
+            </ul>
+          </div>
+          <span className="lp-zz-side" aria-hidden="true" />
+        </aside>
       )}
 
+      <div className={bare ? undefined : 'lp-enter-form'}>
+      {!bare && error ? (
+        <p className="gate-error" role="alert">
+          {error}
+        </p>
+      ) : null}
       <section className="gate portal-access" data-ui={bare ? '' : undefined}>
         {bare ? <h3 className="splash-title">Entra a Juntay</h3> : <h2 className="splash-title">{NEXT ? 'Entra para unirte al evento' : 'Entra a Juntay'}</h2>}
         {config && !sentTo ? (
@@ -354,6 +380,7 @@ function Login({ onLogged, bare = false }: { onLogged: (user: User) => void; bar
           </p>
         ) : null}
       </section>
+      </div>
     </div>
   )
 }
@@ -722,6 +749,8 @@ export function Portal() {
 
   // Sin sesión, la portada de bienvenida ocupa toda la pantalla, con su propio encabezado.
   if (state && !state.user && !needLogin) return <Landing onEnter={() => setWantLogin(true)} login={<Login bare onLogged={() => void load()} />} />
+  // Para entrar, también: la foto a un lado y el cuadro al otro, con el estilo de la portada.
+  if (needLogin) return <Login onLogged={() => void load()} onBack={NEXT ? undefined : backHome} error={linkError} />
 
   return (
     <div className="portal">
@@ -748,20 +777,6 @@ export function Portal() {
           <div className="splash-inline">
             <span className="spinner" />
           </div>
-        ) : needLogin ? (
-          <>
-            {NEXT ? null : (
-              <button className="link-btn portal-back" onClick={backHome}>
-                ← Volver
-              </button>
-            )}
-            {linkError ? (
-              <p className="gate-error portal-link-error" role="alert">
-                {linkError}
-              </p>
-            ) : null}
-            <Login onLogged={() => void load()} />
-          </>
         ) : route === 'inicio' && state.user ? (
           // Con sesión, la portada es Mis finanzas; eventos y calculadora son un botón más, abajo.
           <>
