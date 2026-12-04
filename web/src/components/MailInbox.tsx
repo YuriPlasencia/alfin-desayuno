@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { correo } from '../api'
 import { soles } from '../lib/format'
-import { IMPORT_EVENT, openEntryInFinanzas, openMailImport, sendInboxMailToFinanzas, takeMailImport } from '../lib/shared'
+import { IMPORT_EVENT, goToFinanzas, openEntryInFinanzas, openMailImport, sendInboxMailToFinanzas, takeMailImport } from '../lib/shared'
 import type { InboxMail, MailBundle } from '../types'
 import { Button, Icon, Modal } from './ui'
 
@@ -600,7 +600,7 @@ function MailActions({ mail, onClose, onRemoved }: { mail: InboxMail; onClose: (
         ) : (
           <>
             {bundle ? (
-              <Button icon="wallet" disabled={busy} onClick={() => (window.location.href = '/finanzas#/gastos')}>
+              <Button icon="wallet" disabled={busy} onClick={() => goToFinanzas('#/gastos')}>
                 Ver mis finanzas
               </Button>
             ) : mail.confirm ? null : entry ? (

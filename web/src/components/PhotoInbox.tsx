@@ -52,6 +52,7 @@ export function PhotoInbox({
   events,
   hero = false,
   bare = false,
+  noCamera = false,
   dashboardHref,
   onGuest,
   opened,
@@ -60,6 +61,8 @@ export function PhotoInbox({
   hero?: boolean
   /** Solo la cámara, sin los botones de Dashboard y Mis fotos (la portada). */
   bare?: boolean
+  /** Solo «Mis fotos», sin el botón de la cámara (Mis finanzas ya tiene el suyo, que lee la boleta de una vez). */
+  noCamera?: boolean
   dashboardHref?: string
   /** Sin sesión: la cámara y los botones se ven igual, pero al tocarlos se pide entrar. */
   onGuest?: () => void
@@ -127,6 +130,7 @@ export function PhotoInbox({
       <input ref={input} type="file" accept="image/*" capture="environment" hidden onChange={(e) => void add(e.target.files?.[0])} />
       {hero ? (
         <>
+          {noCamera ? null : (
           <button className="shot" disabled={busy} onClick={() => (onGuest ? onGuest() : input.current?.click())}>
             <span className="shot-lens" aria-hidden="true">
               {busy ? <span className="spinner" /> : <Icon name="camera" size={34} />}
@@ -136,6 +140,7 @@ export function PhotoInbox({
               <span>Una boleta, un pago, una constancia. Juntay lee los montos por ti.</span>
             </span>
           </button>
+          )}
           {bare ? null : (
           <div className="shot-nav">
             {dashboardHref ? (

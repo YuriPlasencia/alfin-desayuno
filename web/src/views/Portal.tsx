@@ -2,13 +2,14 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { platform } from '../api'
 import { Brand } from '../components/brand'
 import { COMMERCIAL_HREF, COMMERCIAL_LABEL, DataPermission } from '../components/DataPermission'
-import { MailInbox, MailWelcome } from '../components/MailInbox'
+import { MailWelcome } from '../components/MailInbox'
 import { PhotoInbox } from '../components/PhotoInbox'
 import { Avatar, Button, Field, Icon, Input, Modal, type IconName } from '../components/ui'
 import { daysUntil, formatLongDate } from '../lib/format'
 import { CATEGORIES, CATEGORY_IDS, EVENT_KINDS, isPersonal, readCategory, saveCategory } from '../lib/categories'
 import { takeSharedPhoto } from '../lib/shared'
 import { Calculadora } from './Calculadora'
+import { Finanzas } from './Finanzas'
 import type { EventCategory, EventSummary, EventType, InboxPhoto, User } from '../types'
 
 declare global {
@@ -33,7 +34,9 @@ const NEXT = (() => {
 
 /** Las pantallas de la portada, según lo que sigue al # de la dirección. */
 type HubCategory = 'familiar' | 'trabajo' | 'entretenimiento'
-type Route = 'inicio' | 'eventos' | 'finanzas' | 'mias' | 'calculadora' | HubCategory
+// inicio: Mis finanzas (con sesión) o la portada de bienvenida (sin sesión). Las pestañas de Mis
+// finanzas (#/gastos, #/panel…) son parte de inicio: las lee Finanzas.
+type Route = 'inicio' | 'eventos' | 'calculadora' | HubCategory
 const HUB: { id: HubCategory; label: string; icon: IconName; hint: string }[] = [
   { id: 'familiar', label: 'Familia', icon: 'heart', hint: 'Cumpleaños, almuerzos, amigo secreto' },
   { id: 'trabajo', label: 'Trabajo', icon: 'clipboard', hint: 'Desayunos, almuerzos y cenas del equipo' },
@@ -41,9 +44,7 @@ const HUB: { id: HubCategory; label: string; icon: IconName; hint: string }[] = 
 ]
 function readRoute(): Route {
   const hash = window.location.hash
-  if (hash === '#fotos' || hash === '#/finanzas/mias') return 'mias'
-  if (hash === '#/finanzas/calculadora') return 'calculadora'
-  if (hash === '#/finanzas') return 'finanzas'
+  if (hash === '#/calculadora' || hash === '#/finanzas/calculadora') return 'calculadora'
   if (hash === '#/eventos') return 'eventos'
   const category = HUB.find((item) => hash === `#/eventos/${item.id}`)
   return category ? category.id : 'inicio'
@@ -570,12 +571,16 @@ export function Portal() {
   const [offline, setOffline] = useState(false)
   // La imagen que llegó del menú Compartir del celular, ya guardada en Mis fotos.
   const [sharedPhoto, setSharedPhoto] = useState<InboxPhoto | null>(null)
-  // Cada pantalla tiene su dirección (#/eventos, #/finanzas…): el botón Atrás del celular funciona.
+  // Cada pantalla tiene su dirección (#/eventos, #/calculadora, #/gastos…): el botón Atrás del celular funciona.
   const [route, setRoute] = useState<Route>(readRoute)
   useEffect(() => {
     const onHash = () => {
-      setRoute(readRoute())
-      if (window.location.hash !== '#fotos') window.scrollTo(0, 0)
+      const next = readRoute()
+      // Al cambiar de pantalla se vuelve arriba; entre pestañas de Mis finanzas, no.
+      setRoute((current) => {
+        if (current !== next) window.scrollTo(0, 0)
+        return next
+      })
     }
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
@@ -658,7 +663,7 @@ export function Portal() {
   return (
     <div className="portal">
       <header className="portal-top">
-        <Brand subtitle="Tus gastos y la vaca del grupo" />
+        <Brand subtitle="Tus finanzas al día" />
         {state?.user ? (
           <div className="portal-user">
             <Avatar member={{ name: state.user.name, color: '#1D3FBF', photo_url: state.user.picture }} size="sm" />
@@ -698,40 +703,33 @@ export function Portal() {
             ) : null}
             <Login onLogged={() => void load()} />
           </>
-        ) : route === 'inicio' ? (
-          <div className="stack fin-start">
-            <div className="page-head">
-              <div>
-                <h1>{state.user ? `Hola, ${state.user.name.split(' ')[0]}` : 'Tus cuentas, con una foto'}</h1>
-                <p className="muted">Toma la foto de una boleta o elige a dónde ir.</p>
-              </div>
-            </div>
-            {linkError && state.user ? (
+        ) : route === 'inicio' && state.user ? (
+          // Con sesión, la portada es Mis finanzas; eventos y calculadora son un botón más, abajo.
+          <>
+            {linkError ? (
               <p className="gate-error" role="alert">
                 {linkError}
               </p>
             ) : null}
-            <PhotoInbox
-              events={state.events}
-              hero
-              bare
-              opened={sharedPhoto}
-              onGuest={
-                state.user
-                  ? undefined
-                  : () => {
-                      window.location.hash = '#/finanzas/mias'
-                    }
-              }
-            />
+            <Finanzas events={state.events} sharedPhoto={sharedPhoto} name={state.user.name.split(' ')[0]} />
+          </>
+        ) : route === 'inicio' ? (
+          <div className="stack fin-start">
+            <div className="page-head">
+              <div>
+                <h1>Tus finanzas, con una foto</h1>
+                <p className="muted">Toma la foto de una boleta o reenvía el correo de un pago: Juntay arma tus cuentas del mes.</p>
+              </div>
+            </div>
+            <PhotoInbox events={state.events} hero bare onGuest={() => setWantLogin(true)} />
             <div className="shot-nav">
-              <Tile href="#/eventos" icon="users" title="Eventos" hint="Familia, trabajo y amigos" />
-              <Tile href="#/finanzas" icon="wallet" title="Finanzas" hint="Mis finanzas y calculadora" />
+              <Tile href="#/eventos" icon="users" title="Eventos" hint="La vaca del grupo" />
+              <Tile href="#/calculadora" icon="target" title="Calculadora" hint="Cuentas, cuotas y TIR" />
             </div>
           </div>
         ) : route === 'eventos' ? (
           <div className="stack fin-start">
-            <Back href="#/">Inicio</Back>
+            <Back href="#/">Mis finanzas</Back>
             <div className="page-head">
               <div>
                 <h1>Eventos</h1>
@@ -748,35 +746,9 @@ export function Portal() {
               })}
             </div>
           </div>
-        ) : route === 'finanzas' ? (
-          <div className="stack fin-start">
-            <Back href="#/">Inicio</Back>
-            <div className="page-head">
-              <div>
-                <h1>Finanzas</h1>
-                <p className="muted">Tus cuentas de cada mes y una calculadora para decidir mejor.</p>
-              </div>
-            </div>
-            <div className="shot-nav">
-              <Tile href="#/finanzas/mias" icon="wallet" title="Mis finanzas" hint="Boletas, panel y fotos" />
-              <Tile href="#/finanzas/calculadora" icon="target" title="Calculadora" hint="Cuentas, cuotas y TIR" />
-            </div>
-          </div>
-        ) : route === 'mias' ? (
-          <div className="stack fin-start">
-            <Back href="#/finanzas">Finanzas</Back>
-            <div className="page-head">
-              <div>
-                <h1>Mis finanzas</h1>
-                <p className="muted">Toma la foto y Juntay arma tus cuentas.</p>
-              </div>
-            </div>
-            <PhotoInbox events={state.events} hero dashboardHref="/finanzas#/resumen" />
-            <MailInbox />
-          </div>
         ) : route === 'calculadora' ? (
           <div className="stack fin-start">
-            <Back href="#/finanzas">Finanzas</Back>
+            <Back href="#/">Mis finanzas</Back>
             <div className="page-head">
               <div>
                 <h1>Calculadora</h1>

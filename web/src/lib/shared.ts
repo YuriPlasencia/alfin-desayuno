@@ -74,7 +74,7 @@ export function sendInboxPhotoToFinanzas(id: number) {
   } catch {
     /* sin almacenamiento: igual se abre Mis finanzas */
   }
-  window.location.href = '/finanzas#/gastos'
+  goToFinanzas('#/gastos')
 }
 
 /** La foto de la bandeja pendiente de registrar en Mis finanzas (se entrega una sola vez). */
@@ -99,7 +99,7 @@ export function sendInboxMailToFinanzas(id: number) {
   } catch {
     /* sin almacenamiento: igual se abre Mis finanzas */
   }
-  window.location.href = '/finanzas#/gastos'
+  goToFinanzas('#/gastos')
 }
 
 /** El correo pendiente de registrar en Mis finanzas (se entrega una sola vez). */
@@ -115,6 +115,20 @@ export function takeInboxMailForFinanzas(): number | null {
 
 const ENTRY_KEY = 'juntay.movimientoParaRevisar'
 
+/** Mis finanzas avisa con este evento que dejaron algo para abrir (una foto, un correo, un movimiento). */
+export const FINANZAS_EVENT = 'juntay:finanzas'
+
+/**
+ * Va a una pestaña de Mis finanzas, que es la portada (/). Si ya está abierta, solo cambia la
+ * pestaña y avisa para que recoja lo que se le dejó; si no, la abre.
+ */
+export function goToFinanzas(hash: string) {
+  if (window.location.pathname === '/') {
+    window.location.hash = hash
+    window.dispatchEvent(new Event(FINANZAS_EVENT))
+  } else window.location.href = `/${hash}`
+}
+
 /** Abre en Mis finanzas un movimiento ya guardado (el que anotó un correo), en su mes y su pestaña. */
 const IMPORT_KEY = 'juntay.importarCorreos'
 export const IMPORT_EVENT = 'juntay:importar-correos'
@@ -126,8 +140,9 @@ export function openMailImport() {
   } catch {
     /* sin almacenamiento: igual se abre Mis finanzas */
   }
-  if (window.location.hash === '#/finanzas/mias') window.dispatchEvent(new Event(IMPORT_EVENT))
-  else window.location.hash = '#/finanzas/mias'
+  // La guía está en la pestaña Inicio de Mis finanzas (la portada). Si ya está abierta, la recoge con el evento.
+  goToFinanzas('#/')
+  window.dispatchEvent(new Event(IMPORT_EVENT))
 }
 
 /** ¿Hay que abrir esa guía? Se entrega una sola vez. */
@@ -147,7 +162,7 @@ export function openEntryInFinanzas(entry: { id: number; kind: string; date: str
   } catch {
     /* sin almacenamiento: igual se abre Mis finanzas */
   }
-  window.location.href = entry.kind === 'ingreso' ? '/finanzas#/ingresos' : '/finanzas#/gastos'
+  goToFinanzas(entry.kind === 'ingreso' ? '#/ingresos' : '#/gastos')
 }
 
 /** El movimiento que Mis finanzas debe abrir al cargar; con forget se borra, una vez abierto. */

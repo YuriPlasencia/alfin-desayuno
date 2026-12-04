@@ -1,28 +1,32 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { correo, finanzas, fotos, platform } from '../api'
-import { Brand } from '../components/brand'
+import { correo, finanzas, fotos } from '../api'
+import { MailInbox } from '../components/MailInbox'
+import { PhotoInbox } from '../components/PhotoInbox'
 import { Button, EmptyState, Field, Icon, IconButton, Input, Modal, Select } from '../components/ui'
 import { soles } from '../lib/format'
 import { compressImageFile } from '../lib/image'
 import { fileToDataUrl, readPdf } from '../lib/pdf'
-import { entryForFinanzas, inboxMailDocument, takeInboxMailForFinanzas, takeInboxPhotoForFinanzas } from '../lib/shared'
+import { FINANZAS_EVENT, entryForFinanzas, inboxMailDocument, takeInboxMailForFinanzas, takeInboxPhotoForFinanzas } from '../lib/shared'
 import { PendingPhotosLink } from '../components/PhotoInbox'
-import type { FinDraft, FinEntry, FinKind, FinLine, FinState } from '../types'
+import type { EventSummary, FinDraft, FinEntry, FinKind, FinLine, FinState, InboxPhoto } from '../types'
 import { FinanzasPanel, RankBars, shift } from './FinanzasPanel'
 import '../finanzas.css'
 
-type Tab = 'resumen' | 'ingresos' | 'gastos' | 'inversiones'
+// Mis finanzas es la portada de Juntay: cada pestaña tiene su dirección (#/gastos…); Inicio es #/.
+type Tab = 'inicio' | 'gastos' | 'ingresos' | 'panel' | 'inversiones'
 const TABS: { id: Tab; label: string }[] = [
-  { id: 'resumen', label: 'Panel' },
-  { id: 'ingresos', label: 'Ingresos' },
+  { id: 'inicio', label: 'Inicio' },
   { id: 'gastos', label: 'Gastos' },
+  { id: 'ingresos', label: 'Ingresos' },
+  { id: 'panel', label: 'Panel' },
   { id: 'inversiones', label: 'Inversiones' },
 ]
-const KIND_OF: Record<Exclude<Tab, 'resumen'>, FinKind> = { ingresos: 'ingreso', gastos: 'gasto', inversiones: 'inversion' }
+const KIND_OF: Record<'gastos' | 'ingresos' | 'inversiones', FinKind> = { ingresos: 'ingreso', gastos: 'gasto', inversiones: 'inversion' }
 
 const readTab = (): Tab => {
-  const hash = window.location.hash.replace(/^#\/?/, '') as Tab
-  return TABS.some((t) => t.id === hash) ? hash : 'resumen'
+  const hash = window.location.hash.replace(/^#\/?/, '')
+  if (hash === 'resumen') return 'panel' // la dirección de antes
+  return TABS.find((t) => t.id === hash)?.id ?? 'inicio'
 }
 // Hoy y este mes según el reloj de la persona, no en UTC: de noche en el Perú, en UTC ya es mañana.
 const today = () => {
@@ -44,10 +48,15 @@ type Editing = {
   warning: string
 }
 
-export function Finanzas() {
+/**
+ * Mis finanzas, la portada de Juntay para quien entró. Va dentro de la portada (Portal), que pone
+ * la cabecera, el ingreso y los eventos. events: para llevar una foto a un evento; sharedPhoto: la
+ * imagen que llegó del menú Compartir del celular; name: el nombre de pila, para el saludo.
+ */
+export function Finanzas({ events = [], sharedPhoto = null, name = '' }: { events?: EventSummary[]; sharedPhoto?: InboxPhoto | null; name?: string }) {
   const [tab, setTab] = useState<Tab>(readTab)
   // Llegó desde un correo que se anotó solo: se abre ese movimiento, en su mes.
-  const [wanted] = useState(() => entryForFinanzas())
+  const [wanted, setWanted] = useState(() => entryForFinanzas())
   const [month, setMonth] = useState(() => wanted?.month || thisMonth())
   const [state, setState] = useState<FinState | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -81,12 +90,16 @@ export function Finanzas() {
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
   useEffect(() => {
+    const before = document.title
     document.title = 'Mis finanzas · Juntay'
+    return () => {
+      document.title = before
+    }
   }, [])
 
   const go = (next: Tab) => {
     setTab(next)
-    window.location.hash = `#/${next}`
+    window.location.hash = next === 'inicio' ? '#/' : `#/${next}`
   }
 
   /** Foto o PDF → lectura → borrador para revisar. */
@@ -135,11 +148,15 @@ export function Finanzas() {
     }
   }
 
-  // Llegó desde la bandeja de fotos o desde un correo reenviado: se lee y se abre para revisar.
-  const tookInbox = useRef(false)
-  useEffect(() => {
-    if (tookInbox.current) return
-    tookInbox.current = true
+  // Llegó desde la bandeja de fotos, desde un correo reenviado o desde un movimiento que anotó un
+  // correo: se lee y se abre para revisar. Al abrir la página y cada vez que avisan (FINANZAS_EVENT).
+  const takeIncoming = useRef(() => {})
+  takeIncoming.current = () => {
+    const entry = entryForFinanzas()
+    if (entry) {
+      setWanted(entry)
+      setMonth(entry.month)
+    }
     const mailId = takeInboxMailForFinanzas()
     if (mailId) return void scanMail(mailId)
     takeInboxPhotoForFinanzas()
@@ -149,18 +166,21 @@ export function Finanzas() {
         void scan('gasto', taken.file)
       })
       .catch((err) => setError(err instanceof Error ? err.message : 'No se pudo abrir la foto'))
-    // Solo al abrir la página.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }
+  useEffect(() => {
+    const take = () => takeIncoming.current()
+    take()
+    window.addEventListener(FINANZAS_EVENT, take)
+    return () => window.removeEventListener(FINANZAS_EVENT, take)
   }, [])
 
   const entries = state?.entries ?? []
   const byKind = (kind: FinKind) => entries.filter((e) => e.kind === kind)
   const openEntry = (entry: FinEntry) => setEditing({ kind: entry.kind, entry, draft: null, docId: entry.doc_id, source: entry.source, warning: '' })
 
-  const openedWanted = useRef(false)
   useEffect(() => {
-    if (!wanted || openedWanted.current || !state || state.month !== wanted.month) return
-    openedWanted.current = true
+    if (!wanted || !state || state.month !== wanted.month) return
+    setWanted(null)
     entryForFinanzas(true)
     const entry = state.entries.find((e) => e.id === wanted.id)
     if (entry) openEntry(entry)
@@ -176,31 +196,13 @@ export function Finanzas() {
   }
 
   return (
-    <div className="portal fin">
-      <header className="portal-top">
-        <a href="/" className="brand-link" title="Volver a Juntay">
-          <Brand subtitle="Mis finanzas" />
-        </a>
-        <div className="portal-user">
-          <PendingPhotosLink className="btn btn-ghost btn-sm" />
-          <a className="btn btn-ghost btn-sm" href="/#/eventos">
-            <Icon name="users" size={16} /> Mis eventos
-          </a>
-          <Button variant="ghost" size="sm" onClick={() => void platform.logout().finally(() => (window.location.href = '/'))}>
-            Salir
-          </Button>
-        </div>
-      </header>
-
-      <main className="portal-main stack">
+    <div className={`fin stack ${tab === 'inicio' ? 'is-inicio' : ''}`}>
         <div className="page-head">
           <div>
-            <h1>Mis finanzas</h1>
-            <p className="muted">Sube tus boletas y Juntay llena las líneas. Revisa y guarda.</p>
+            <h1>{tab === 'inicio' && name ? `Hola, ${name}` : 'Mis finanzas'}</h1>
+            <p className="muted">{tab === 'inicio' ? 'Tus gastos e ingresos del mes, con una foto o un correo.' : 'Sube tus boletas y Juntay llena las líneas. Revisa y guarda.'}</p>
           </div>
-          {tab !== 'inversiones' ? (
-            <MonthPicker value={month} onChange={setMonth} />
-          ) : null}
+          {tab !== 'inversiones' ? <MonthPicker value={month} onChange={setMonth} /> : null}
         </div>
 
         <div className="segmented fin-tabs" role="tablist" aria-label="Secciones de finanzas">
@@ -224,7 +226,7 @@ export function Finanzas() {
             </button>
           </p>
         ) : null}
-        {state && !state.ai && tab !== 'resumen' && tab !== 'inversiones' ? (
+        {state && !state.ai && (tab === 'gastos' || tab === 'ingresos') ? (
           <p className="fin-note small muted">
             <Icon name="info" size={15} /> La lectura automática es gratuita y a veces se equivoca: revisa las líneas antes de guardar.
           </p>
@@ -234,7 +236,19 @@ export function Finanzas() {
           <div className="splash-inline">
             <span className="spinner" />
           </div>
-        ) : tab === 'resumen' ? (
+        ) : tab === 'inicio' ? (
+          <FinHome
+            state={state}
+            events={events}
+            sharedPhoto={sharedPhoto}
+            scanning={scanning}
+            onScan={(file) => void scan('gasto', file)}
+            onAdd={(kind) => setEditing({ kind, entry: null, draft: null, docId: null, source: 'manual', warning: '' })}
+            onOpen={openEntry}
+            onGo={go}
+            onMonth={setMonth}
+          />
+        ) : tab === 'panel' ? (
           <FinanzasPanel month={month} onGo={go} />
         ) : tab === 'inversiones' ? (
           <Investments entries={byKind('inversion')} onAdd={() => setEditing({ kind: 'inversion', entry: null, draft: null, docId: null, source: 'manual', warning: '' })} onOpen={(entry) => setEditing({ kind: 'inversion', entry, draft: null, docId: entry.doc_id, source: entry.source, warning: '' })} />
@@ -251,7 +265,6 @@ export function Finanzas() {
             onConfirm={confirmAll}
           />
         )}
-      </main>
 
       {editing && state ? (
         <EntryEditor
@@ -275,6 +288,197 @@ export function Finanzas() {
           }}
         />
       ) : null}
+    </div>
+  )
+}
+
+const shortDate = (date: string) => `${date.slice(8, 10)}/${date.slice(5, 7)}`
+
+/**
+ * Inicio: lo que pasó en el mes de un vistazo (lo gastado, lo que entró y lo que queda), lo que
+ * falta revisar, las formas de anotar (foto, correo, a mano) y los últimos movimientos. Lo demás de
+ * Juntay (eventos, calculadora) queda abajo, como un botón más.
+ */
+function FinHome({
+  state,
+  events,
+  sharedPhoto,
+  scanning,
+  onScan,
+  onAdd,
+  onOpen,
+  onGo,
+  onMonth,
+}: {
+  state: FinState
+  events: EventSummary[]
+  sharedPhoto: InboxPhoto | null
+  scanning: boolean
+  onScan: (file: File) => void
+  onAdd: (kind: FinKind) => void
+  onOpen: (entry: FinEntry) => void
+  onGo: (tab: Tab) => void
+  onMonth: (month: string) => void
+}) {
+  const camera = useRef<HTMLInputElement>(null)
+  const file = useRef<HTMLInputElement>(null)
+  const spent = sum(state.entries.filter((e) => e.kind === 'gasto').map((e) => e.amount))
+  const earned = sum(state.entries.filter((e) => e.kind === 'ingreso').map((e) => e.amount))
+  const left = sum([earned, -spent])
+  const moves = state.entries.filter((e) => e.kind !== 'inversion').length
+  const pending = state.unreviewed.filter((u) => u.kind !== 'inversion')
+  const pendingCount = pending.reduce((total, u) => total + u.count, 0)
+  // Lo sin revisar de este mes primero; si no hay, el mes más reciente que tenga.
+  const firstPending = pending.find((u) => u.month === state.month) || [...pending].sort((a, b) => b.month.localeCompare(a.month))[0]
+  const recent = state.entries
+    .filter((e) => e.kind !== 'inversion')
+    .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id)
+    .slice(0, 6)
+  const pick = (input: HTMLInputElement | null) => {
+    const chosen = input?.files?.[0]
+    if (input) input.value = ''
+    if (chosen) onScan(chosen)
+  }
+
+  return (
+    <div className="stack">
+      <section className="fin-home-sum" aria-label={`Resumen de ${monthName(state.month)}`}>
+        <div>
+          <span className="small muted">Gastaste</span>
+          <strong>{soles(spent)}</strong>
+        </div>
+        <div>
+          <span className="small muted">Te entró</span>
+          <strong>{soles(earned)}</strong>
+        </div>
+        {earned > 0 ? (
+          <div className={left < 0 ? 'is-negative' : ''}>
+            <span className="small muted">{left < 0 ? 'Te faltó' : 'Te queda'}</span>
+            <strong>{soles(Math.abs(left))}</strong>
+          </div>
+        ) : (
+          // Sin ingresos anotados no hay saldo que mostrar: se cuenta lo anotado.
+          <div>
+            <span className="small muted">{moves === 1 ? 'Movimiento' : 'Movimientos'}</span>
+            <strong>{moves}</strong>
+          </div>
+        )}
+        <button type="button" className="link-btn small" onClick={() => onGo('panel')}>
+          Ver en qué se fue →
+        </button>
+      </section>
+
+      {pendingCount ? (
+        <div className="fin-review" role="status">
+          <Icon name="mail" size={18} />
+          <p>
+            <strong>
+              {pendingCount} {pendingCount === 1 ? 'movimiento por revisar' : 'movimientos por revisar'}
+            </strong>{' '}
+            que se anotaron solos desde tus correos.
+          </p>
+          <Button
+            size="sm"
+            onClick={() => {
+              if (!firstPending) return
+              onMonth(firstPending.month)
+              onGo(firstPending.kind === 'ingreso' ? 'ingresos' : 'gastos')
+            }}
+          >
+            Revisar
+          </Button>
+        </div>
+      ) : null}
+
+      <div className="photo-inbox is-hero">
+        {/* capture abre la cámara en el celular; en la computadora, el selector de archivos. */}
+        <input ref={camera} type="file" accept="image/*" capture="environment" hidden onChange={(e) => pick(e.currentTarget)} />
+        <input ref={file} type="file" accept="image/*,application/pdf,.pdf" hidden onChange={(e) => pick(e.currentTarget)} />
+        <button className="shot" disabled={scanning} onClick={() => camera.current?.click()}>
+          <span className="shot-lens" aria-hidden="true">
+            {scanning ? <span className="spinner" /> : <Icon name="camera" size={34} />}
+          </span>
+          <span className="shot-text">
+            <strong>{scanning ? 'Leyendo la boleta…' : 'Foto de una boleta'}</strong>
+            <span>Juntay lee el monto, el comercio y cada producto. Tú revisas y guardas.</span>
+          </span>
+        </button>
+        <div className="btn-group fin-home-add">
+          <Button variant="outline" icon="upload" disabled={scanning} onClick={() => file.current?.click()}>
+            Subir PDF o captura
+          </Button>
+          <Button variant="outline" icon="plus" onClick={() => onAdd('gasto')}>
+            Anotar un gasto
+          </Button>
+          <Button variant="ghost" icon="plus" onClick={() => onAdd('ingreso')}>
+            Anotar un ingreso
+          </Button>
+        </div>
+      </div>
+
+      <MailInbox />
+      <PhotoInbox events={events} hero noCamera opened={sharedPhoto} />
+
+      <section className="fin-home-block">
+        <div className="fin-home-head">
+          <h2 className="section-title">Últimos movimientos</h2>
+          {recent.length ? (
+            <button type="button" className="link-btn small" onClick={() => onGo('gastos')}>
+              Ver todos
+            </button>
+          ) : null}
+        </div>
+        {recent.length ? (
+          <ul className="fin-home-list">
+            {recent.map((entry) => (
+              <li key={entry.id}>
+                <button type="button" onClick={() => onOpen(entry)}>
+                  <span className="fin-home-what">
+                    <strong>{entry.merchant || entry.concept || entry.category}</strong>
+                    <span className="small muted">
+                      {shortDate(entry.date)} · {entry.category}
+                      {entry.account ? ` · ${entry.account}` : ''}
+                    </span>
+                  </span>
+                  {entry.reviewed ? null : <span className="badge tone-warning">Sin revisar</span>}
+                  <span className={`fin-home-amount ${entry.kind === 'ingreso' ? 'is-income' : ''}`}>
+                    {entry.kind === 'ingreso' ? '+' : '−'}
+                    {soles(entry.amount)}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <EmptyState icon="wallet" title={`Nada anotado en ${monthName(state.month)}`} hint="Toma la foto de una boleta o reenvía el correo de un pago: Juntay lo anota por ti." />
+        )}
+      </section>
+
+      <section className="fin-home-block">
+        <h2 className="section-title">También en Juntay</h2>
+        <div className="shot-nav">
+          <a className="shot-tile" href="#/eventos">
+            <span className="shot-tile-icon">
+              <Icon name="users" size={22} />
+            </span>
+            <span className="shot-tile-text">
+              <strong>Eventos</strong>
+              <span className="muted small">{events.length ? `${events.length} ${events.length === 1 ? 'evento' : 'eventos'} con tu grupo` : 'La vaca del grupo: familia, trabajo y amigos'}</span>
+            </span>
+            <Icon name="arrowRight" size={17} />
+          </a>
+          <a className="shot-tile" href="#/calculadora">
+            <span className="shot-tile-icon">
+              <Icon name="target" size={22} />
+            </span>
+            <span className="shot-tile-text">
+              <strong>Calculadora</strong>
+              <span className="muted small">Cuentas, cuotas de un préstamo y TIR</span>
+            </span>
+            <Icon name="arrowRight" size={17} />
+          </a>
+        </div>
+      </section>
     </div>
   )
 }

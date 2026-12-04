@@ -14,7 +14,6 @@ import { Budget } from './views/Budget'
 import { Settings } from './views/Settings'
 import { Secreto } from './views/Secreto'
 import { Portal } from './views/Portal'
-import { Finanzas } from './views/Finanzas'
 import { daysUntil } from './lib/format'
 import { summarize } from './lib/stats'
 
@@ -73,7 +72,7 @@ function AccountMenu() {
             <strong>{user.name}</strong>
             {user.email ? <span className="muted small">{user.email}</span> : null}
           </p>
-          <a role="menuitem" className="share-item" href="/">
+          <a role="menuitem" className="share-item" href="/#/eventos">
             <Icon name="home" size={15} /> Mis eventos
           </a>
           <PendingPhotosLink className="share-item" />
@@ -174,7 +173,7 @@ function Shell() {
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <a href="/" className="brand-link" title="Mis eventos">
+        <a href="/#/eventos" className="brand-link" title="Mis eventos">
           <Brand subtitle={data.settings.event_name} />
         </a>
         <nav className="nav">
@@ -205,7 +204,7 @@ function Shell() {
       <div className="main-col">
         <header className="topbar">
           <div className="topbar-left">
-            <a href="/" className="mobile-brand" title="Mis eventos">
+            <a href="/#/eventos" className="mobile-brand" title="Mis eventos">
               <Brand />
             </a>
             <span className="topbar-title">{data.settings.event_name}</span>
@@ -258,8 +257,11 @@ function eventSlugFromPath(): string | null {
 }
 
 export default function App() {
-  // Finanzas personales: de la cuenta, no de un evento.
-  if (/^\/finanzas\/?$/.test(window.location.pathname)) return <Finanzas />
+  // Mis finanzas es ahora la portada: la dirección de antes (/finanzas#/gastos) lleva ahí.
+  if (/^\/finanzas\/?$/.test(window.location.pathname)) {
+    window.location.replace(`/${window.location.hash}`)
+    return null
+  }
   const slug = eventSlugFromPath()
   if (!slug) return <Portal />
   return (

@@ -12,6 +12,14 @@ Equipos de trabajo de una empresa que organizan eventos internos (desayunos, ani
 ## Product Purpose
 Juntay (antes Juntada y "Al Fin Desayuno"): que cada equipo llegue al día de su evento con todo resuelto: acuerdos tomados, actividades repartidas con checklist, responsables claros y la caja cuadrada. El éxito es que nadie tenga que preguntar "¿qué falta?" por chat: la app lo responde, y que la gente vuelva a abrirla por gusto porque ver el avance del equipo motiva.
 
+## Giro: finanzas primero (3-dic-2026)
+Las finanzas personales pasan a ser el producto principal; los eventos del grupo y la calculadora son un botón más. Decidido con el dueño:
+- La portada de quien entró es **Mis finanzas** (`/`): pestañas Inicio, Gastos, Ingresos, Panel e Inversiones. Inicio muestra el mes de un vistazo, lo que falta revisar, cómo anotar (foto, PDF, a mano, correos) y los últimos movimientos; abajo, «También en Juntay» lleva a Eventos (`#/eventos`) y Calculadora (`#/calculadora`). La dirección de antes, `/finanzas#/…`, redirige a `/#/…`.
+- Se mantiene el servidor en Node (Express + SQLite) con sus conexiones: Google, Resend (envío y recepción), Claude y Render. No se reescribe en Python.
+- Los correos de pagos llegan por reenvío (regla + importación de los últimos 2 meses). Leer el buzón por OAuth queda para después: Gmail exige verificar el permiso restringido y una evaluación de seguridad anual; Outlook es más simple y puede ir antes.
+- Android: envolver la misma web (TWA) para Play Store, sin React Native.
+- Sigue: ordenar el servidor en módulos, cuentas y tarjetas como sección propia, lectores por banco (BCP, Interbank, BBVA, Yape, Plin) antes de usar Claude, y exportar o borrar todos los datos.
+
 ## Positioning
 No es un gestor de proyectos genérico: cada evento es su propio tablero, con cuenta regresiva, hecho para un equipo pequeño que se conoce. Cada cambio queda firmado con el nombre de quien lo hizo y se ve en vivo en los celulares de todos.
 

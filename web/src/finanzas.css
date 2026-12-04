@@ -1,7 +1,120 @@
 /* Finanzas personales */
 
-.fin .portal-main {
-  max-width: 1040px;
+/* ---------- Inicio: el mes de un vistazo, cómo anotar y lo último ---------- */
+
+/* Inicio va en una columna angosta, como una app de celular; las tablas y el panel usan todo el ancho. */
+.fin.is-inicio {
+  max-width: 760px;
+  width: 100%;
+  margin-inline: auto;
+}
+
+.fin-home-sum {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px 16px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--board);
+  box-shadow: var(--shadow);
+}
+
+.fin-home-sum > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.fin-home-sum strong {
+  font-size: clamp(18px, 4.6vw, 26px);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.fin-home-sum .is-negative strong {
+  color: var(--red);
+}
+
+.fin-home-sum > .link-btn {
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin-top: 8px;
+}
+
+.fin-home-add {
+  justify-content: center;
+}
+
+.fin-home-block {
+  display: grid;
+  gap: 4px;
+}
+
+.fin-home-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.fin-home-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--board);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.fin-home-list li + li {
+  border-top: 1px solid var(--line);
+}
+
+.fin-home-list button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 12px 16px;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fin-home-list button:hover {
+  background: var(--blue-soft);
+}
+
+.fin-home-what {
+  display: grid;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.fin-home-what strong,
+.fin-home-what span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fin-home-amount {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.fin-home-amount.is-income {
+  color: var(--green);
 }
 
 .fin-month {
@@ -49,8 +162,34 @@
   }
 }
 
-.fin-tabs {
+.segmented.fin-tabs {
   align-self: flex-start;
+  max-width: 100%;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.fin-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.fin-tabs button {
+  flex: none;
+}
+
+/* En Inicio, Correos de pagos y Mis fotos ocupan todo el ancho: el icono va al costado, no arriba. */
+@media (max-width: 720px) {
+  .fin.is-inicio .mail-inbox > .shot-tile,
+  .fin.is-inicio .photo-inbox .shot-nav > .shot-tile {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .fin-tabs button {
+    padding: 0 10px;
+  }
 }
 
 .fin-note {
