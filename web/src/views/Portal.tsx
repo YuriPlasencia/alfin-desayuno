@@ -136,12 +136,11 @@ function saveLastLogin(name: string, email: string) {
 
 /** Lo que se puede hacer con Juntay: se muestra junto al cuadro para entrar. */
 const CAN_DO: { icon: IconName; text: string }[] = [
-  { icon: 'camera', text: 'Guarda tus boletas con una foto: Juntay lee los montos' },
-  { icon: 'chart', text: 'Ve tus ingresos, gastos e inversiones de cada mes' },
-  { icon: 'users', text: 'Organiza eventos con tu familia, tu trabajo o tus amigos' },
-  { icon: 'wallet', text: 'Junta las cuotas por Yape o Plin, con la foto de cada pago' },
-  { icon: 'gift', text: 'Arma el amigo secreto con papelito privado y lista de deseos' },
+  { icon: 'camera', text: 'Toma la foto de una boleta: Juntay lee el monto y cada producto' },
+  { icon: 'mail', text: 'Reenvía los avisos de tu banco, Yape o Plin: se anotan solos' },
+  { icon: 'chart', text: 'Ve en qué se va tu plata y cuánto te queda cada mes' },
   { icon: 'target', text: 'Calcula la cuota de un préstamo o la TIR de un proyecto' },
+  { icon: 'users', text: 'Y la vaca del grupo: eventos con tu familia, tu trabajo o tus amigos' },
 ]
 
 function Login({ onLogged }: { onLogged: (user: User) => void }) {
@@ -156,8 +155,23 @@ function Login({ onLogged }: { onLogged: (user: User) => void }) {
   const [sentTo, setSentTo] = useState<string | null>(null)
   const [code, setCode] = useState('')
 
+  // Si el servidor se está reiniciando (un despliegue dura un minuto), se reintenta solo antes de
+  // avisar; el aviso trae un botón para probar otra vez.
+  const [offline, setOffline] = useState(false)
+  const loadConfig = async () => {
+    setOffline(false)
+    for (const wait of [0, 1500, 4000, 8000]) {
+      if (wait) await new Promise((done) => setTimeout(done, wait))
+      try {
+        return setConfig(await platform.config())
+      } catch {
+        /* se reintenta */
+      }
+    }
+    setOffline(true)
+  }
   useEffect(() => {
-    platform.config().then(setConfig).catch(() => setMessage('No hay conexión con el servidor'))
+    void loadConfig()
   }, [])
 
   const finish = async (action: () => Promise<{ user: User }>) => {
@@ -203,8 +217,8 @@ function Login({ onLogged }: { onLogged: (user: User) => void }) {
     <div className="portal-login">
       {/* Ya no se elige para qué es antes de entrar: se cuenta todo lo que se puede hacer. */}
       <section className="board portal-hero">
-        <h1 className="board-title">Tus cuentas y tus eventos, en un solo lugar</h1>
-        <p className="board-sub">Entras una vez y tienes todo: tus finanzas, tu calculadora y los eventos con tu familia, tu trabajo y tus amigos.</p>
+        <h1 className="board-title">Tus finanzas al día, con una foto o un correo</h1>
+        <p className="board-sub">Juntay anota tus gastos e ingresos por ti y te muestra en qué se va tu plata. Tú solo revisas.</p>
         <ul className="portal-points">
           {CAN_DO.map((point) => (
             <li key={point.text}>
@@ -229,7 +243,7 @@ function Login({ onLogged }: { onLogged: (user: User) => void }) {
         ) : null}
         {config?.googleClientId && !config.nameLogin ? (
           <p className="portal-privacy muted small">
-            Usamos tu nombre y tu correo de Google para identificarte en tus eventos. Al entrar aceptas los <a href="/terminos">términos y condiciones</a> y la <a href="/privacidad">política de privacidad</a>.
+            Usamos tu nombre y tu correo de Google para identificarte. Al entrar aceptas los <a href="/terminos">términos y condiciones</a> y la <a href="/privacidad">política de privacidad</a>.
           </p>
         ) : null}
         {config?.nameLogin && sentTo ? (
@@ -282,12 +296,22 @@ function Login({ onLogged }: { onLogged: (user: User) => void }) {
               {busy ? (config.emailVerify ? 'Enviando…' : 'Entrando…') : config.emailVerify ? 'Enviarme el código' : 'Entrar'}
             </Button>
             <p className="portal-privacy muted small">
-              Usamos tu correo para identificarte en tus eventos. No lo compartimos con nadie. Las novedades y ofertas llegan solo si marcas la casilla de arriba. Al entrar aceptas los{' '}
+              Usamos tu correo para identificarte. No lo compartimos con nadie. Las novedades y ofertas llegan solo si marcas la casilla de arriba. Al entrar aceptas los{' '}
               <a href="/terminos">términos y condiciones</a> y la <a href="/privacidad">política de privacidad</a>.
             </p>
           </form>
         ) : null}
-        {!config && !message ? <span className="spinner" /> : null}
+        {!config && !message && !offline ? <span className="spinner" /> : null}
+        {offline ? (
+          <div className="stack">
+            <p className="gate-error" role="alert">
+              No hay conexión con Juntay. Revisa tu internet y prueba otra vez.
+            </p>
+            <Button variant="outline" icon="refresh" onClick={() => void loadConfig()}>
+              Reintentar
+            </Button>
+          </div>
+        ) : null}
         {message ? (
           <p className="gate-error" role="alert">
             {message}

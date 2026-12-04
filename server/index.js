@@ -77,9 +77,26 @@ app.set('trust proxy', 1)
 // app salta sola. /api/health queda libre para el chequeo de Render.
 const PUBLIC_URL = String(process.env.PUBLIC_URL || '').trim().replace(/\/+$/, '')
 const PUBLIC_HOST = PUBLIC_URL ? new URL(PUBLIC_URL).host.toLowerCase() : ''
+// Quien abrió la dirección vieja antes de la mudanza tiene ahí una copia guardada de la app (su
+// service worker), que se abre sin pasar por el servidor y nunca ve la redirección; tampoco se
+// actualiza, porque el navegador no acepta un sw.js que redirige. Por eso en la dirección vieja
+// sw.js se entrega tal cual, con uno que borra esa copia, se da de baja y recarga la página: la
+// recarga ya llega al servidor y pasa al dominio nuevo.
+const RETIRED_SW = `self.addEventListener('install', () => self.skipWaiting())
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    (async () => {
+      for (const key of await caches.keys()) await caches.delete(key)
+      await self.registration.unregister()
+      for (const client of await self.clients.matchAll({ type: 'window' })) client.navigate(client.url)
+    })(),
+  )
+})
+`
 app.use((req, res, next) => {
   const host = String(req.get('host') || '').toLowerCase()
   if (!PUBLIC_HOST || host === PUBLIC_HOST || !host.endsWith('.onrender.com') || req.path === '/api/health') return next()
+  if (req.path === '/sw.js') return res.set('Cache-Control', 'no-store').type('text/javascript').send(RETIRED_SW)
   if (req.path.startsWith('/api/')) return res.status(421).json({ error: 'La app se mudó a otra dirección', moved: PUBLIC_URL })
   res.redirect(req.method === 'GET' || req.method === 'HEAD' ? 301 : 308, PUBLIC_URL + req.originalUrl)
 })
