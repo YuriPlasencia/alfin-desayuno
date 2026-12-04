@@ -358,6 +358,8 @@ export interface FinEntry {
   can_own?: boolean
   /** En una transferencia leída de un correo, los dígitos de la cuenta destino (solo al crearla). */
   to_account?: string
+  /** Instante exacto del pago o de la foto (ISO UTC), si se conoce. */
+  occurred_at?: string
   lines: FinLine[]
 }
 
@@ -377,6 +379,7 @@ export interface FinDraft {
   merchant: string
   to_account?: string
   date: string
+  occurred_at?: string
   concept: string
   category: string
   amount: number
@@ -392,6 +395,7 @@ export type EventCategory = 'trabajo' | 'familiar' | 'entretenimiento' | 'finanz
 export interface InboxPhoto {
   id: number
   created_at: string
+  taken_at?: string
   finanzas_at: string
   event_slug: string
   event_at: string

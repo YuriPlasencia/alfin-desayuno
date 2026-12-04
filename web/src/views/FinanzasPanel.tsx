@@ -557,7 +557,7 @@ export function GroupedDestinations({
                             <td className="nowrap">{shortDay(item.date)}</td>
                             <td>
                               <span>{cleanConcept}</span>
-                              {item.has_doc ? <Icon name="clipboard" size={13} /> : null}
+                              {item.has_doc ? <Icon name="camera" size={13} /> : null}
                               {item.from_mail ? <Icon name="mail" size={13} /> : null}
                               {!item.reviewed ? <span className="badge tone-warning fin-row-badge">Sin revisar</span> : null}
                             </td>

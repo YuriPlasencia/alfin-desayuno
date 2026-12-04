@@ -169,7 +169,7 @@ export const finanzas = {
   removeOwn: (key: string) => request<{ ok: boolean }>('/api/finanzas/cuentas-propias', { method: 'DELETE', body: JSON.stringify({ key }) }),
   doc: (id: number) => request<{ mime: string; data: string }>(`/api/finanzas/docs/${id}`),
   /** Lee una boleta: devuelve un borrador para revisar (no guarda el movimiento). */
-  scan: (body: { kind: 'ingreso' | 'gasto'; file: string; text?: string; image?: string }) =>
+  scan: (body: { kind: 'ingreso' | 'gasto'; file: string; text?: string; image?: string; taken_at?: string }) =>
     request<{ doc_id: number; source: 'ocr' | 'ia' | 'manual'; warning: string; draft: FinDraft | null }>('/api/finanzas/scan', json(body)),
   /** Lee el texto de un correo reenviado: la lectura dice si es un gasto o un ingreso. */
   scanMail: (id: number) =>
@@ -181,7 +181,7 @@ export const finanzas = {
 /** Fotos por ordenar: se toman con la cámara y después van a las finanzas o a un evento. */
 export const fotos = {
   list: () => request<{ photos: InboxPhoto[]; max: number }>('/api/fotos'),
-  add: (file: string) => request<{ photo: InboxPhoto }>('/api/fotos', json({ file })),
+  add: (file: string, takenAt?: string) => request<{ photo: InboxPhoto }>('/api/fotos', json({ file, ...(takenAt ? { taken_at: takenAt } : {}) })),
   /** Dirección de la imagen, para una etiqueta <img> o para descargarla. */
   image: (id: number) => `/api/fotos/${id}/imagen`,
   mark: (id: number, body: { finanzas?: true; event?: string }) => request<{ photo: InboxPhoto }>(`/api/fotos/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),

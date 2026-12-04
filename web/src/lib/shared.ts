@@ -1,5 +1,5 @@
 import { correo, fotos } from '../api'
-import { compressImageFile } from './image'
+import { compressImageFile, fileTakenAt } from './image'
 import type { InboxPhoto } from '../types'
 
 const CACHE = 'alfin-compartido'
@@ -38,7 +38,8 @@ export async function takeSharedPhoto(fallbackEvent: string): Promise<InboxPhoto
   const file = await takeSharedFile()
   if (!file) return null
   try {
-    return (await fotos.add(await compressImageFile(file, 1800, 0.85))).photo
+    const [takenAt, compressed] = await Promise.all([fileTakenAt(file), compressImageFile(file, 1800, 0.85)])
+    return (await fotos.add(compressed, takenAt)).photo
   } catch (error) {
     if (!fallbackEvent) throw error
     await stashSharedFile(file)
@@ -78,7 +79,7 @@ export function sendInboxPhotoToFinanzas(id: number) {
 }
 
 /** La foto de la bandeja pendiente de registrar en Mis finanzas (se entrega una sola vez). */
-export async function takeInboxPhotoForFinanzas(): Promise<{ id: number; file: File } | null> {
+export async function takeInboxPhotoForFinanzas(): Promise<{ id: number; file: File; takenAt?: string } | null> {
   let id = 0
   try {
     id = Number(sessionStorage.getItem(INBOX_KEY))
@@ -87,7 +88,9 @@ export async function takeInboxPhotoForFinanzas(): Promise<{ id: number; file: F
     return null
   }
   if (!(id > 0)) return null
-  return { id, file: await inboxPhotoFile(id) }
+  const [file, list] = await Promise.all([inboxPhotoFile(id), fotos.list().catch(() => ({ photos: [] as InboxPhoto[] }))])
+  const found = list.photos.find((p) => p.id === id)
+  return { id, file, takenAt: found?.taken_at || found?.created_at }
 }
 
 const MAIL_KEY = 'juntay.correoParaFinanzas'

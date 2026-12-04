@@ -4,7 +4,7 @@ import { MailInbox } from '../components/MailInbox'
 import { PhotoInbox } from '../components/PhotoInbox'
 import { Button, EmptyState, Field, Icon, IconButton, Input, Modal, Select } from '../components/ui'
 import { soles } from '../lib/format'
-import { compressImageFile } from '../lib/image'
+import { compressImageFile, fileTakenAt } from '../lib/image'
 import { fileToDataUrl, readPdf } from '../lib/pdf'
 import { useLiveTopic } from '../lib/realtime'
 import { FINANZAS_EVENT, entryForFinanzas, inboxMailDocument, takeInboxMailForFinanzas, takeInboxPhotoForFinanzas } from '../lib/shared'
@@ -106,21 +106,22 @@ export function Finanzas({ events = [], sharedPhoto = null, name = '' }: { event
   }
 
   /** Foto o PDF → lectura → borrador para revisar. */
-  const scan = async (kind: 'ingreso' | 'gasto', file: File) => {
+  const scan = async (kind: 'ingreso' | 'gasto', file: File, overrideTakenAt?: string) => {
     setScanning(true)
     setError(null)
     try {
-      let body: { kind: 'ingreso' | 'gasto'; file: string; text?: string; image?: string }
+      let body: { kind: 'ingreso' | 'gasto'; file: string; text?: string; image?: string; taken_at?: string }
+      const takenAt = overrideTakenAt || (await fileTakenAt(file))
       if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
         if (file.size > 8 * 1024 * 1024) throw new Error('El PDF pesa más de 8 MB')
         const [data, read] = await Promise.all([fileToDataUrl(file), readPdf(file)])
-        body = { kind, file: data.replace(/^data:[^;]*;/, 'data:application/pdf;'), text: read.text, image: read.image || undefined }
+        body = { kind, file: data.replace(/^data:[^;]*;/, 'data:application/pdf;'), text: read.text, image: read.image || undefined, ...(takenAt ? { taken_at: takenAt } : {}) }
       } else {
         // Comprimida pero legible: el OCR necesita ver las letras chicas de la boleta.
         const image = await compressImageFile(file, 1800, 0.85).catch(() => {
           throw new Error('No se pudo abrir esa imagen. Usa una foto JPG o PNG.')
         })
-        body = { kind, file: image }
+        body = { kind, file: image, ...(takenAt ? { taken_at: takenAt } : {}) }
       }
       const result = await finanzas.scan(body)
       setEditing({ kind, entry: null, draft: result.draft, docId: result.doc_id, source: result.draft ? result.source : 'manual', warning: result.warning })
@@ -166,7 +167,7 @@ export function Finanzas({ events = [], sharedPhoto = null, name = '' }: { event
       .then((taken) => {
         if (!taken) return
         inboxPhoto.current = taken.id
-        void scan('gasto', taken.file)
+        void scan('gasto', taken.file, taken.takenAt)
       })
       .catch((err) => setError(err instanceof Error ? err.message : 'No se pudo abrir la foto'))
   }
@@ -505,6 +506,7 @@ function FinHome({
                     <span className="small muted">
                       {shortDate(entry.date)} · {entry.category}
                       {entry.account ? ` · ${entry.account}` : ''}
+                      {entry.has_doc ? ' · Con foto' : ''}
                     </span>
                   </span>
                   {entry.reviewed ? null : <span className="badge tone-warning">Sin revisar</span>}
@@ -760,7 +762,7 @@ function EntryTable({ entries, isIncome, onOpen }: { entries: FinEntry[]; isInco
                 <td className={isIncome ? undefined : 'fin-shop-cell'}>
                   {isIncome ? null : <MerchantArt name={entry.brand || entry.merchant} category={entry.category} size={34} badge={false} />}
                   <strong>{title}</strong>
-                  {entry.has_doc ? <Icon name="clipboard" size={13} /> : null}
+                  {entry.has_doc ? <Icon name="camera" size={13} /> : null}
                   {entry.from_mail ? <Icon name="mail" size={13} /> : null}
                   {entry.reviewed ? null : <span className="badge tone-warning fin-row-badge">Sin revisar</span>}
                   {detail ? <span className="fin-row-detail small muted">{detail}</span> : null}
@@ -1116,30 +1118,34 @@ function Investments({ entries, onAdd, onOpen }: { entries: FinEntry[]; onAdd: (
 
 function DocViewer({ docId }: { docId: number }) {
   const [doc, setDoc] = useState<{ mime: string; data: string } | null>(null)
-  const [open, setOpen] = useState(false)
+  const [failed, setFailed] = useState(false)
   useEffect(() => {
-    if (open && !doc) finanzas.doc(docId).then(setDoc).catch(() => setOpen(false))
-  }, [open, doc, docId])
+    setDoc(null)
+    setFailed(false)
+    finanzas
+      .doc(docId)
+      .then(setDoc)
+      .catch(() => setFailed(true))
+  }, [docId])
   const pdfUrl = useMemo(() => {
     if (!doc || doc.mime !== 'application/pdf') return ''
     const bytes = Uint8Array.from(atob(doc.data.split(',')[1] || ''), (c) => c.charCodeAt(0))
     return URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }))
   }, [doc])
   useEffect(() => () => (pdfUrl ? URL.revokeObjectURL(pdfUrl) : undefined), [pdfUrl])
-  if (!open) {
-    return (
-      <button type="button" className="link-btn" onClick={() => setOpen(true)}>
-        <Icon name="clipboard" size={14} /> Ver la boleta original
-      </button>
-    )
-  }
+  if (failed) return null
   if (!doc) return <span className="spinner" />
   return doc.mime === 'application/pdf' ? (
     <a className="link-btn" href={pdfUrl} target="_blank" rel="noreferrer">
-      Abrir el PDF en otra pestaña
+      <Icon name="clipboard" size={14} /> Abrir el PDF original en otra pestaña
     </a>
   ) : (
-    <img src={doc.data} alt="Boleta original" className="fin-doc" />
+    <div className="stack">
+      <span className="small muted">
+        <Icon name="camera" size={14} /> Foto / comprobante original
+      </span>
+      <img src={doc.data} alt="Foto o boleta original" className="fin-doc" />
+    </div>
   )
 }
 
@@ -1194,6 +1200,7 @@ function EntryEditor({
       note: note.trim(),
       account: isInvest ? '' : account.trim(),
       to_account: draft?.to_account || '',
+      occurred_at: draft?.occurred_at || entry?.occurred_at || '',
       lines: isInvest ? [] : lines.filter((l) => l.description.trim() || l.amount),
     }
     try {

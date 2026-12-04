@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { fotos } from '../api'
-import { compressImageFile } from '../lib/image'
+import { compressImageFile, fileTakenAt } from '../lib/image'
 import { useLiveTopic } from '../lib/realtime'
 import { sendInboxPhotoToEvent, sendInboxPhotoToFinanzas } from '../lib/shared'
 import type { EventSummary, InboxPhoto } from '../types'
@@ -106,8 +106,8 @@ export function PhotoInbox({
     setError(null)
     try {
       // Comprimida pero legible: después hay que leer las letras chicas de la boleta.
-      const image = await compressImageFile(file, 1800, 0.85)
-      const { photo } = await fotos.add(image)
+      const [takenAt, image] = await Promise.all([fileTakenAt(file), compressImageFile(file, 1800, 0.85)])
+      const { photo } = await fotos.add(image, takenAt)
       setPhotos((current) => [photo, ...(current || [])])
       setSaved(photo)
     } catch (err) {

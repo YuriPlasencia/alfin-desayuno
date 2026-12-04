@@ -76,6 +76,7 @@ addColumns('inbox_mails', [
   ['entry_id', 'INTEGER'],
   ['message_key', "TEXT NOT NULL DEFAULT ''"],
   ['bundle', "TEXT NOT NULL DEFAULT ''"],
+  ['mail_date', "TEXT NOT NULL DEFAULT ''"],
 ])
 addColumns('mail_boxes', [
   ['welcomed_at', "TEXT NOT NULL DEFAULT ''"],
@@ -302,6 +303,8 @@ async function receive(data) {
   const body = bestMailBody(mail.text, mail.html)
   const sender = String(mail.headers?.from || mail.from || data.from || '').replace(/\s+/g, ' ').trim().slice(0, 200)
   const subject = String(mail.subject || data.subject || '').replace(/\s+/g, ' ').trim().slice(0, 200)
+  const rawDate = Date.parse(String(mail.headers?.date || mail.created_at || data.created_at || ''))
+  const mailDate = Number.isFinite(rawDate) ? new Date(rawDate).toISOString() : nowIso()
   const key = messageKey({ messageId: mail.message_id, sender, subject, date: mail.created_at || '', body })
 
   const bundle = await bundleOf(mail).catch(() => null)
@@ -341,13 +344,13 @@ async function receive(data) {
   try {
     id = Number(
       pdb
-        .prepare('INSERT INTO inbox_mails (user_id, resend_id, sender, subject, body, doc_name, doc_data, message_key, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(userId, resendId, sender, subject, body, pdf?.name || '', pdf?.data || '', key, nowIso()).lastInsertRowid,
+        .prepare('INSERT INTO inbox_mails (user_id, resend_id, sender, subject, body, doc_name, doc_data, message_key, mail_date, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(userId, resendId, sender, subject, body, pdf?.name || '', pdf?.data || '', key, mailDate, nowIso()).lastInsertRowid,
     )
   } catch {
     return { note: 'repetido' }
   }
-  const photos = images.filter((image) => saveInboxPhoto(userId, image).id).length
+  const photos = images.filter((image) => saveInboxPhoto(userId, image, mailDate).id).length
   if (photos) {
     pdb.prepare('UPDATE inbox_mails SET photos = ? WHERE id = ?').run(photos, id)
     notifyUser(userId, 'fotos')
@@ -377,7 +380,13 @@ async function annotate(id, onMail) {
   if (pdb.prepare('SELECT COUNT(*) AS n FROM inbox_mails WHERE user_id = ? AND created_at >= ?').get(row.user_id, since).n > MAX_AUTO_DAY) return 'tope del día'
   const user = pdb.prepare('SELECT id, name, email FROM users WHERE id = ?').get(row.user_id)
   if (!user) return 'sin cuenta'
-  const { state, entryId } = await onMail(user, { id: row.id, sender: row.sender, subject: row.subject, body: row.body, created_at: row.created_at })
+  const { state, entryId } = await onMail(user, {
+    id: row.id,
+    sender: row.sender,
+    subject: row.subject,
+    body: row.body,
+    created_at: row.mail_date || row.created_at,
+  })
   if (!state) return 'sin lectura'
   const inFinanzas = state === 'anotado' || state === 'unido'
   pdb
@@ -556,7 +565,7 @@ const ownMail = (userId, id) => pdb.prepare(`SELECT m.*, ${ENTRY} WHERE m.id = ?
 /** Un correo de la persona, para leerlo en Mis finanzas (null si no es suyo). */
 export function mailFor(userId, id) {
   const row = ownMail(userId, id)
-  return row ? { sender: row.sender, subject: row.subject, body: row.body, created_at: row.created_at } : null
+  return row ? { sender: row.sender, subject: row.subject, body: row.body, created_at: row.mail_date || row.created_at } : null
 }
 
 const safeFilename = (name) => String(name || 'adjunto.pdf').replace(/[^\w.\- ]+/g, '_').slice(0, 80) || 'adjunto.pdf'
