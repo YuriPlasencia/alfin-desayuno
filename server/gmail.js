@@ -69,7 +69,9 @@ const PAYMENT_TERMS = [
 
 export function buildGmailQuery(days = GMAIL_DAYS) {
   const safeDays = Math.max(1, Math.min(62, Math.round(Number(days) || GMAIL_DAYS)))
-  return `newer_than:${safeDays}d -in:drafts -in:chats -in:trash -in:spam (${PAYMENT_TERMS})`
+  // -(in:sent -to:me) excluye copias de correos que la persona reenvió hacia afuera (p. ej. a Juntay),
+  // evitando leer dos veces el original recibido y el Fwd enviado, sin ocultar pruebas enviadas a uno mismo.
+  return `newer_than:${safeDays}d -in:drafts -in:chats -in:trash -in:spam -(in:sent -to:me) (${PAYMENT_TERMS})`
 }
 
 const form = (fields) => ({

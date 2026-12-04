@@ -392,8 +392,14 @@ async function processBundle(id, items, onMail) {
     if (key) pdb.prepare("INSERT OR IGNORE INTO mail_seen (user_id, message_key, via, created_at) VALUES (?, ?, 'lote', ?)").run(user.id, key, nowIso())
   }
 
-  const arrivedAlone = (item) =>
-    item.body.trim() && pdb.prepare("SELECT 1 FROM inbox_mails WHERE user_id = ? AND bundle = '' AND subject = ? AND body = ?").get(user.id, item.subject, item.body)
+  const arrivedAlone = (item) => {
+    const cleanSub = stripFwd(item.subject)
+    const cleanBody = item.body.replace(FORWARD_NOISE, ' ').replace(/\s+/g, ' ').trim()
+    if (!cleanBody) return false
+    const snippet = cleanBody.slice(0, 140)
+    const singles = pdb.prepare("SELECT subject, body FROM inbox_mails WHERE user_id = ? AND bundle = ''").all(user.id)
+    return singles.some((s) => stripFwd(s.subject) === cleanSub && s.body.replace(FORWARD_NOISE, ' ').replace(/\s+/g, ' ').includes(snippet))
+  }
   const one = async (item) => {
     if (!item) return void (stats.failed += 1)
     if (taken.has(item.key) || pdb.prepare('SELECT 1 FROM mail_seen WHERE user_id = ? AND message_key = ?').get(user.id, item.key) || arrivedAlone(item)) {
@@ -407,7 +413,7 @@ async function processBundle(id, items, onMail) {
     }
     if (quota <= 0) return void (stats.over += 1)
     quota -= 1
-    const { state } = await onMail(user, { id, sender: item.sender, subject: item.subject, body: item.body, created_at: item.date || row.created_at }).catch(() => ({ state: '' }))
+    const { state } = await onMail(user, { id, fromBundle: true, sender: item.sender, subject: item.subject, body: item.body, created_at: item.date || row.created_at }).catch(() => ({ state: '' }))
     if (state === 'anotado') stats.added += 1
     else if (state === 'unido') stats.merged += 1
     else if (state === 'sin pago') stats.none += 1
@@ -476,6 +482,7 @@ async function readGmail(token, id, ids, onMail) {
 // ---------- API ----------
 
 const FORWARD_NOISE = /^(?:-{2,}\s*(?:forwarded message|mensaje reenviado)\s*-{2,}|(?:de|from|date|fecha|subject|asunto|to|para|enviado el|sent)\s*:.*)$/gim
+const stripFwd = (s) => String(s || '').replace(/^(?:\s*(?:fwd?|rv|re|reenv)\s*:\s*)+/i, '').replace(/\s+/g, ' ').trim().toLowerCase()
 
 export function gmailConfirm({ sender, subject, body }) {
   if (!/forwarding-noreply@google\.com/i.test(String(sender || ''))) return null

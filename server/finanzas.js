@@ -623,20 +623,106 @@ function sameMerchant(a, b) {
  * fromMail: el movimiento nuevo sale de un correo (se busca entre los que no), o al revés. Un
  * movimiento se une con un solo correo: dos avisos iguales del banco son dos pagos.
  */
-function twinOf(userId, { kind, amount, date, merchant, concept = '', hasDoc = false }, fromMail) {
+const DISTINCT_BANKS = ['bcp', 'interbank', 'bbva', 'scotiabank', 'alfin', 'banbif', 'pichincha', 'agora']
+
+/**
+ * ¿Dos etiquetas de cuenta son compatibles para el mismo pago?
+ * «Plin» y «BCP Débito ···9408» (o «Visa ···1234» y «BCP Crédito ···1234») sí son compatibles porque
+ * la billetera/red corre sobre esa cuenta; dos bancos distintos o dos terminaciones distintas no lo son.
+ */
+function compatibleAccounts(a, b) {
+  const cleanA = plainText(a).trim()
+  const cleanB = plainText(b).trim()
+  if (!cleanA || !cleanB || cleanA === cleanB) return true
+  const lastA = digitsOf(a).slice(-4)
+  const lastB = digitsOf(b).slice(-4)
+  if (lastA.length === 4 && lastB.length === 4 && lastA !== lastB) return false
+  const bankA = DISTINCT_BANKS.find((bk) => cleanA.includes(bk))
+  const bankB = DISTINCT_BANKS.find((bk) => cleanB.includes(bk))
+  if (bankA && bankB && bankA !== bankB) return false
+  return true
+}
+
+/**
+ * El mismo pago, ya anotado por otra vía o en una importación anterior:
+ * 1) Foto/boleta subida a mano + aviso por correo (mismo monto, fecha ±1 día y comercio).
+ * 2) Correo ya registrado antes (p. ej. reenviado suelto o en un lote previo) + lectura posterior de Gmail
+ *    (`row.mail_id !== mailId`) en la misma fecha, monto, comercio/destinatario y cuenta compatible.
+ *    Dos pagos reales del mismo día leídos dentro del mismo lote comparten `mailId` y NO se unen.
+ */
+function twinOf(userId, { kind, amount, date, merchant, concept = '', account = '', hasDoc = false, mailId = null, fromBundle = false }, fromMail) {
   if (kind === 'inversion' || !(amount > 0) || !isoDate(date)) return null
+  if (!fromMail) {
+    const rows = pdb
+      .prepare(
+        `SELECT * FROM fin_entries WHERE user_id = ? AND kind = ? AND ABS(amount - ?) < 0.005 AND date BETWEEN ? AND ?
+         AND mail_id IS NOT NULL AND doc_id IS NULL ORDER BY id DESC`,
+      )
+      .all(userId, kind, amount, dayOf(date, -1), dayOf(date, 1))
+    const fits = (row) => {
+      const same = sameMerchant(row.merchant || row.concept, merchant || concept)
+      return row.date === date ? same || hasDoc : same
+    }
+    return rows.find((row) => row.date === date && fits(row)) || rows.find(fits) || null
+  }
+
   const rows = pdb
     .prepare(
-      `SELECT * FROM fin_entries WHERE user_id = ? AND kind = ? AND ABS(amount - ?) < 0.005 AND date BETWEEN ? AND ?
-       AND ${fromMail ? 'mail_id IS NULL' : 'mail_id IS NOT NULL AND doc_id IS NULL'} ORDER BY id DESC`,
+      `SELECT e.*, m.bundle AS mail_bundle FROM fin_entries e
+       LEFT JOIN inbox_mails m ON m.id = e.mail_id
+       WHERE e.user_id = ? AND e.kind = ? AND ABS(e.amount - ?) < 0.005 AND e.date BETWEEN ? AND ?
+       ORDER BY e.id DESC`,
     )
     .all(userId, kind, amount, dayOf(date, -1), dayOf(date, 1))
-  const fits = (row) => {
+
+  const fitsReceipt = (row) => {
+    if (row.mail_id !== null) return false
     const same = sameMerchant(row.merchant || row.concept, merchant || concept)
-    const receipt = fromMail ? Boolean(row.doc_id) : hasDoc
-    return row.date === date ? same || receipt : same
+    return row.date === date ? same || Boolean(row.doc_id) : same
   }
-  return rows.find((row) => row.date === date && fits(row)) || rows.find(fits) || null
+  const receiptTwin = rows.find((row) => row.date === date && fitsReceipt(row)) || rows.find(fitsReceipt)
+  if (receiptTwin) return receiptTwin
+
+  // Entre correos de lotes/canales distintos: evita duplicar lo que ya entró por reenvío o en un lote previo.
+  return (
+    rows.find((row) => {
+      if (row.mail_id === null || row.mail_id === mailId) return false
+      if (!fromBundle && !row.mail_bundle) return false
+      if (row.date !== date) return false
+      if (!compatibleAccounts(row.account, account)) return false
+      return sameMerchant(row.merchant || row.concept, merchant || concept)
+    }) || null
+  )
+}
+
+/**
+ * Limpia duplicados «Sin revisar» creados cuando un mismo pago llegó en dos tandas distintas
+ * (p. ej. correo reenviado antes + sincronización posterior de Gmail, o copia Fwd en Enviados).
+ * Nunca toca movimientos revisados ni dos pagos del mismo lote.
+ */
+export function cleanCrossBatchDuplicates(userId) {
+  const unreviewed = pdb
+    .prepare("SELECT * FROM fin_entries WHERE user_id = ? AND reviewed = 0 AND mail_id IS NOT NULL ORDER BY id ASC")
+    .all(userId)
+  if (!unreviewed.length) return 0
+  let removed = 0
+  for (const dup of unreviewed) {
+    const older = pdb
+      .prepare(
+        `SELECT * FROM fin_entries WHERE user_id = ? AND id < ? AND kind = ? AND date = ? AND ABS(amount - ?) < 0.005
+         AND (mail_id IS NULL OR mail_id != ?) ORDER BY reviewed DESC, id ASC`,
+      )
+      .all(userId, dup.id, dup.kind, dup.date, dup.amount, dup.mail_id)
+      .find((row) => compatibleAccounts(row.account, dup.account) && sameMerchant(row.merchant || row.concept, dup.merchant || dup.concept))
+    if (!older) continue
+    if (!older.account && dup.account) {
+      pdb.prepare('UPDATE fin_entries SET account = ?, updated_at = ? WHERE id = ?').run(dup.account, nowIso(), older.id)
+    }
+    pdb.prepare('UPDATE inbox_mails SET entry_id = ? WHERE user_id = ? AND entry_id = ?').run(older.id, userId, dup.id)
+    pdb.prepare('DELETE FROM fin_entries WHERE id = ?').run(dup.id)
+    removed += 1
+  }
+  return removed
 }
 
 /** El aviso del banco se une a un movimiento que ya estaba: le deja su marca y, si falta, la cuenta. */
@@ -712,9 +798,13 @@ export async function registerMail(user, mail) {
   if (!found) return { state: 'sin pago', entryId: null }
   if (found.kind === 'gasto' && isOwn(user.id, found.draft)) return { state: 'propia', entryId: null }
   found.draft.account = sameAccount(user.id, found.draft.account)
-  const twin = twinOf(user.id, { kind: found.kind, ...found.draft }, true)
+  const twin = twinOf(user.id, { kind: found.kind, ...found.draft, mailId: mail.id, fromBundle: Boolean(mail.fromBundle) }, true)
   if (twin) {
     linkMail(twin, mail.id, found.draft.account)
+    if (!twin.lines && found.draft.lines?.length) {
+      const existingLines = pdb.prepare('SELECT COUNT(*) AS n FROM fin_lines WHERE entry_id = ?').get(twin.id).n
+      if (!existingLines) saveLines(twin.id, found.draft.lines)
+    }
     return { state: 'unido', entryId: twin.id }
   }
   const id = insertEntry(user.id, found.kind, found.draft, { source, reviewed: false, mailId: mail.id })
@@ -725,6 +815,7 @@ export async function registerMail(user, mail) {
 export function mountFinanzas(app, { requireUser, tooManyAttempts, failAttempt }) {
   // Movimientos de un mes (?mes=) o de un rango de meses (?desde=&hasta=); las inversiones, siempre todas: son la cartera.
   app.get('/api/finanzas', requireUser, (req, res) => {
+    cleanCrossBatchDuplicates(req.user.id)
     const isMonth = (value) => /^\d{4}-\d{2}$/.test(String(value || ''))
     const month = isMonth(req.query.mes) ? String(req.query.mes) : nowIso().slice(0, 7)
     const from = isMonth(req.query.desde) ? String(req.query.desde) : month
