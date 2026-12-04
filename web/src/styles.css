@@ -190,43 +190,30 @@ select {
   color: #fff;
 }
 
+/* La marca: el nombre en bloques de colores y, debajo, en qué parte de Juntay se está. */
 .brand {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
   padding: 0 6px;
 }
 
-.brand-mark {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 11px;
-  background: var(--blue);
+.brand-word {
+  display: block;
+  height: 30px;
+  width: auto;
   flex: none;
 }
 
-.brand-mark svg {
-  width: 28px;
-  height: 28px;
-}
-
-.brand-text {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.05;
-}
-
-.brand-text strong {
-  font-size: 18px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-}
-
-.brand-text span {
+.brand-sub {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 13px;
   font-weight: 600;
+  line-height: 1.05;
   color: var(--yolk);
 }
 
@@ -3562,12 +3549,6 @@ select {
   border-radius: 12px;
 }
 
-.brand-text span {
-  max-width: 170px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
 .portal {
   min-height: 100vh;
@@ -4021,7 +4002,7 @@ select {
     padding: 12px 14px;
   }
 
-  .portal-top .brand-text span {
+  .portal-top .brand-sub {
     display: none;
   }
 }
@@ -4068,24 +4049,16 @@ select {
     padding: 0;
   }
 
-  .mobile-brand .brand-text span {
+  .mobile-brand .brand-sub {
     display: none;
   }
 
-  .mobile-brand .brand-mark {
-    width: 34px;
+  /* Sobre fondo claro el bloque blanco se perdería: la marca lleva su propio fondo oscuro. */
+  .mobile-brand .brand-word {
     height: 34px;
-    border-radius: 10px;
-  }
-
-  .mobile-brand .brand-mark svg {
-    width: 24px;
-    height: 24px;
-  }
-
-  .mobile-brand .brand-text strong {
-    font-size: 17px;
-    color: var(--ink);
+    padding: 5px 7px;
+    border-radius: 8px;
+    background: var(--rail);
   }
 
   .topbar {

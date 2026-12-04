@@ -1,4 +1,11 @@
-"""Genera los iconos de la PWA de Al Fin Desayuno (pizarra con imanes)."""
+"""Genera los iconos de la app a partir del logo de bloques de Juntay.
+
+El dibujo original es logo/juntay-bloques-icono.svg (JUN arriba, TAY abajo, sobre azul oscuro);
+aquí se parte de su versión en PNG de 1024 px y solo se cambia el tamaño y la forma de cada icono.
+El de la pestaña (web/public/favicon.svg) es ese mismo dibujo con las esquinas redondeadas.
+
+    python scripts/make-icons.py
+"""
 
 from __future__ import annotations
 
@@ -7,56 +14,44 @@ import os
 from PIL import Image, ImageDraw
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MASTER = os.path.join(ROOT, "logo", "juntay-bloques-icono-1024.png")
 OUT_DIR = os.path.join(ROOT, "web", "public", "icons")
-S = 1024
-BLUE = (29, 63, 191, 255)
-WHITE = (255, 255, 255, 255)
-RED = (229, 72, 58, 255)
-YOLK = (242, 178, 27, 255)
+RAIL = (18, 32, 90, 255)
+ROUND = 0.16  # radio de las esquinas, como parte del lado
 
 
-def artwork(scale: float = 1.0, rounded: bool = True) -> Image.Image:
-    image = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(image)
-    if rounded:
-        draw.rounded_rectangle([0, 0, S, S], radius=int(S * 14 / 64), fill=BLUE)
-    else:
-        draw.rectangle([0, 0, S, S], fill=BLUE)
-    f = S / 64
+def rounded(image: Image.Image) -> Image.Image:
+    """El icono con las esquinas redondeadas y transparentes."""
+    side = image.width
+    mask = Image.new("L", (side, side), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, side - 1, side - 1], radius=int(side * ROUND), fill=255)
+    out = image.copy()
+    out.putalpha(mask)
+    return out
 
-    def p(x: float, y: float) -> tuple[float, float]:
-        return ((x - 32) * f * scale + S / 2, (y - 32) * f * scale + S / 2)
 
-    def r(v: float) -> float:
-        return v * f * scale
-
-    draw.rounded_rectangle([p(9, 12), p(55, 46)], radius=r(5), fill=WHITE)
-    for x0, x1, y in ((17, 34, 24), (17, 28, 33)):
-        draw.line([p(x0, y), p(x1, y)], fill=BLUE, width=int(r(4)))
-        for x in (x0, x1):
-            cx, cy = p(x, y)
-            draw.ellipse([cx - r(2), cy - r(2), cx + r(2), cy + r(2)], fill=BLUE)
-    for cx, cy, color in ((44, 23, RED), (41, 35, YOLK)):
-        x, y = p(cx, cy)
-        draw.ellipse([x - r(5.5), y - r(5.5), x + r(5.5), y + r(5.5)], fill=color)
-    for x in (20, 44):
-        draw.line([p(x, 46), p(x, 52)], fill=WHITE, width=int(r(3.5)))
-    return image
+def padded(image: Image.Image, scale: float) -> Image.Image:
+    """El dibujo más chico sobre el mismo fondo: Android recorta los iconos «maskable» en círculo."""
+    side = image.width
+    inner = int(side * scale)
+    out = Image.new("RGBA", (side, side), RAIL)
+    out.paste(image.resize((inner, inner), Image.LANCZOS), ((side - inner) // 2, (side - inner) // 2))
+    return out
 
 
 def save(image: Image.Image, name: str, size: int) -> None:
-    image.resize((size, size), Image.LANCZOS).save(os.path.join(OUT_DIR, name))
+    image.resize((size, size), Image.LANCZOS).save(os.path.join(OUT_DIR, name), optimize=True)
 
 
 def main() -> None:
     os.makedirs(OUT_DIR, exist_ok=True)
-    icon = artwork()
+    full = Image.open(MASTER).convert("RGBA")
+    icon = rounded(full)
     save(icon, "icon-192.png", 192)
     save(icon, "icon-512.png", 512)
     save(icon, "favicon-32.png", 32)
-    full = artwork(rounded=False)
     save(full, "apple-touch-icon.png", 180)
-    save(artwork(scale=0.78, rounded=False), "icon-maskable-512.png", 512)
+    save(padded(full, 0.8), "icon-maskable-512.png", 512)
 
 
 if __name__ == "__main__":

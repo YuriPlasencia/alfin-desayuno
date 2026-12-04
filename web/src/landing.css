@@ -188,8 +188,8 @@
   padding: 22px var(--l-pad);
 }
 
-.lp-nav .brand-text strong {
-  color: #fff;
+.lp-nav .brand-word {
+  height: 36px;
 }
 
 .lp-nav-links {
@@ -1167,8 +1167,8 @@
   gap: 16px;
 }
 
-.lp-enter-top .brand-text strong {
-  color: #fff;
+.lp-enter-top .brand-word {
+  height: 36px;
 }
 
 .lp-enter-text {
