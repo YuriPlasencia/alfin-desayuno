@@ -1,21 +1,21 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AppProvider, useStore } from './store'
 import { api, platform } from './api'
 import { Avatar, Icon, Toasts, type IconName } from './components/ui'
 import { Brand } from './components/brand'
 import { PendingPhotosLink } from './components/PhotoInbox'
 import { ClaimScreen, JoinScreen, NoEventScreen } from './components/access'
-
-import { Dashboard } from './views/Dashboard'
-import { Tasks } from './views/Tasks'
-import { Agreements } from './views/Agreements'
-import { Team } from './views/Team'
-import { Budget } from './views/Budget'
-import { Settings } from './views/Settings'
-import { Secreto } from './views/Secreto'
 import { Portal } from './views/Portal'
 import { daysUntil } from './lib/format'
 import { summarize } from './lib/stats'
+
+const Dashboard = lazy(() => import('./views/Dashboard').then((m) => ({ default: m.Dashboard })))
+const Tasks = lazy(() => import('./views/Tasks').then((m) => ({ default: m.Tasks })))
+const Agreements = lazy(() => import('./views/Agreements').then((m) => ({ default: m.Agreements })))
+const Team = lazy(() => import('./views/Team').then((m) => ({ default: m.Team })))
+const Budget = lazy(() => import('./views/Budget').then((m) => ({ default: m.Budget })))
+const Settings = lazy(() => import('./views/Settings').then((m) => ({ default: m.Settings })))
+const Secreto = lazy(() => import('./views/Secreto').then((m) => ({ default: m.Secreto })))
 
 const NAV: { id: string; label: string; icon: IconName }[] = [
   { id: 'inicio', label: 'Inicio', icon: 'home' },
@@ -230,7 +230,15 @@ function Shell() {
         ) : null}
 
         <main className="content">
-          <View onNavigate={go} />
+          <Suspense
+            fallback={
+              <div className="splash-inline">
+                <span className="spinner" />
+              </div>
+            }
+          >
+            <View onNavigate={go} />
+          </Suspense>
         </main>
 
         <nav className="bottom-nav">

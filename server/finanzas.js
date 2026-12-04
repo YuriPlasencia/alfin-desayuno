@@ -3,6 +3,7 @@ import { pdb } from './platform.js'
 import { AI_ENABLED, readWithClaude } from './ai.js'
 import { mailFor } from './correo.js'
 import { recognizeText } from './ocr.js'
+import { notifyUser } from './realtime.js'
 import { recordRead } from './usage.js'
 
 /*
@@ -367,21 +368,73 @@ function readMailWithClaude(text) {
   })
 }
 
-const MAIL_MONEY = /S\/\.?\s*(\d{1,6}(?:[.,]\d{3})*(?:[.,]\d{1,2})?)/i
+const MAIL_MONEY = /(?:S\/\.?|PEN)\s*(\d{1,6}(?:[.,]\d{3})*(?:[.,]\d{1,2})?)/i
+const NON_PAYMENT_MAIL = /\b(?:c[oó]digo de verificaci[oó]n|c[oó]digo de seguridad|clave din[aá]mica|token digital|inicio de sesi[oó]n|nuevo dispositivo|estado de cuenta|cambio de clave|recuperar contrase[ñn]a|forwarding-noreply)\b/i
+const OWN_TRANSFER_MAIL = /\b(?:entre tus cuentas|entre cuentas propias|a tu propia cuenta|cuenta propia)\b/i
+const INCOME_MAIL = /\b(?:recibiste un yape|te yapearon|yape recibido|recibiste un plin|recibiste dinero|abono en tu cuenta|abono recibido|transferencia recibida|dep[oó]sito recibido|te transfirieron)\b/i
+const PAYMENT_SIGNAL = /\b(?:yapeaste|yape|plin|consumo|compra|constancia|transferencia|transferiste|operaci[oó]n|pago realizado|pago exitoso|cargo|abono|recibiste|enviaste|boleta|comprobante)\b/i
+const BANK_SENDERS = [
+  ['Yape', /\byape\b/i],
+  ['Plin', /\bplin\b/i],
+  ['BCP', /\b(?:bcp|viabcp|notificacionesbcp)\b/i],
+  ['Interbank', /\binterbank\b/i],
+  ['BBVA', /\bbbva\b/i],
+  ['Scotiabank', /\bscotiabank\b/i],
+  ['Alfin Banco', /\balfin\b/i],
+  ['BanBif', /\bbanbif\b/i],
+  ['Agora', /\bagora\b/i],
+]
 
-/** Sin IA: del correo sale el primer monto en soles, el comercio si es conocido y el asunto como concepto. */
-function parseMailText(mail) {
-  const text = `${mail.subject}\n${mail.body}`
+function detectMailAccount(fullText, sender) {
+  if (/\byape(aste|aron)?\b/i.test(fullText) || /\byape\b/i.test(sender)) return 'Yape'
+  if (/\bplin\b/i.test(fullText) || /\bplin\b/i.test(sender)) return 'Plin'
+  const bank = BANK_SENDERS.find(([, re]) => re.test(sender) || re.test(fullText))?.[0] || ''
+  const kind = /\btarjeta de cr[eé]dito|cr[eé]dito\b/i.test(fullText)
+    ? 'Crédito'
+    : /\btarjeta de d[eé]bito|d[eé]bito\b/i.test(fullText)
+      ? 'Débito'
+      : /\bahorros\b/i.test(fullText)
+        ? 'Ahorros'
+        : bank
+          ? 'Cuenta'
+          : ''
+  const last4 = /(?:[*•·xX]{2,}\s*|\bterminada en\s+|\bcuenta\s+[*•·xX-\s]*)(\d{4})\b/.exec(fullText)?.[1] || ''
+  return [bank, kind, last4 ? `···${last4}` : ''].filter(Boolean).join(' ').trim()
+}
+
+function detectMailParty(body) {
+  const m = /(?:comercio|establecimiento|empresa|beneficiario|destinatario|enviado a|pagado a|para|origen|ordenante)\s*[:\-]\s*([^\n\r|]{2,70})/i.exec(body)
+  if (!m) return ''
+  const raw = m[1].replace(/\s+/g, ' ').trim()
+  if (/@/.test(raw) || /^(?:tu|usted|cliente)\b/i.test(raw)) return ''
+  return brandOf(raw)
+}
+
+/** Sin IA (respaldo local o cuando Claude está en pausa): extrae pago, banco/billetera y comercio de avisos peruanos. */
+export function parseMailText(mail) {
+  const subject = String(mail.subject || '').trim()
+  const body = String(mail.body || '').trim()
+  const text = `${subject}\n${body}`
+  if (NON_PAYMENT_MAIL.test(text) || OWN_TRANSFER_MAIL.test(text) || !PAYMENT_SIGNAL.test(text)) {
+    return { kind: 'ninguno', merchant: '', to_account: '', date: '', concept: '', category: 'Otros', amount: 0, account: '', lines: [] }
+  }
   const money = MAIL_MONEY.exec(text)
-  const merchant = knownBrand(text)
-  // Sin comercio conocido, un Yape, un Plin o una transferencia suele ir a una persona.
-  const toPerson = !merchant && /\b(?:yapeaste|yape|plin|transferencia|transferiste)\b/.test(plainText(text))
+  const amount = money ? toNumber(money[1]) : 0
+  const kind = INCOME_MAIL.test(text) ? 'ingreso' : 'gasto'
+  const merchant = knownBrand(text) || detectMailParty(body)
+  const account = detectMailAccount(text, String(mail.sender || ''))
+  const destDigits = /(?:cuenta destino|destino|celular)\s*[:\-]?\s*([*•·xX\d\s-]{4,24})/i.exec(body)?.[1]?.replace(/\D/g, '') || ''
+  const toPerson = kind === 'gasto' && !knownBrand(text) && /\b(?:yapeaste|yape|plin|transferencia|transferiste|enviaste)\b/.test(plainText(text))
+  const cleanSubject = subject.replace(/^(?:\s*(?:fwd?|rv|re|reenv)\s*:\s*)+/i, '').slice(0, 120)
   return {
-    merchant,
-    date: findDate(mail.body) || mail.created_at.slice(0, 10),
-    concept: mail.subject.replace(/^(?:\s*(?:fwd?|rv|re|reenv)\s*:\s*)+/i, '').slice(0, 120) || merchant,
-    category: toPerson ? 'Transferencias a personas' : categoryOf(merchant),
-    amount: money ? toNumber(money[1]) : 0,
+    kind,
+    merchant: merchant || (destDigits.length >= 4 ? `Cuenta ···${destDigits.slice(-4)}` : ''),
+    to_account: kind === 'gasto' ? destDigits : '',
+    date: findDate(body) || String(mail.created_at || '').slice(0, 10),
+    concept: cleanSubject || merchant,
+    category: kind === 'ingreso' ? 'Otros' : toPerson ? 'Transferencias a personas' : categoryOf(merchant),
+    amount,
+    account,
     lines: [],
   }
 }
@@ -570,16 +623,30 @@ function entryFromMail(read, mail) {
 const mailText = (mail) => `De: ${mail.sender}\nAsunto: ${mail.subject}\n\n${mail.body}`
 
 /**
- * Un correo recién llegado se anota solo (lo llama correo.js al recibirlo). Solo con la lectura de
- * Claude: sin ella el correo espera en la lista, para llevarlo a mano. Devuelve qué pasó:
+ * Un correo recién llegado se anota solo (lo llama correo.js al recibirlo o al sincronizar Gmail).
+ * Primero lee con Claude; si Claude no está disponible o en pausa, usa el lector bancario local
+ * (parseMailText) para avisos claros en soles. Devuelve qué pasó:
  * 'anotado' (movimiento nuevo, sin revisar), 'unido' (ese pago ya estaba anotado, por su boleta),
- * 'sin pago' (el correo no informa de un pago), 'propia' (una transferencia a una cuenta que la
- * persona marcó como suya: no es un gasto) o '' (no se pudo leer).
+ * 'sin pago' (el correo no informa de un pago), 'propia' (una transferencia a una cuenta propia)
+ * o '' (no se pudo leer).
  */
 export async function registerMail(user, mail) {
   if (String(mail.body || '').trim().length < 10) return { state: '', entryId: null }
-  const { data: read, usage } = await readMailWithClaude(mailText(mail))
-  if (usage) recordRead({ user, kind: 'correo', source: read ? 'ia' : 'sin lectura', usage })
+  const { data: aiRead, usage } = await readMailWithClaude(mailText(mail))
+  let read = aiRead
+  let source = 'ia'
+  if (!read) {
+    const fallback = parseMailText(mail)
+    if (fallback.kind === 'ninguno') {
+      if (usage) recordRead({ user, kind: 'correo', source: 'ocr', usage })
+      return { state: 'sin pago', entryId: null }
+    }
+    if (fallback.amount > 0) {
+      read = fallback
+      source = 'ocr'
+    }
+  }
+  if (usage) recordRead({ user, kind: 'correo', source: read ? source : 'sin lectura', usage })
   if (!read) return { state: '', entryId: null }
   const found = entryFromMail(read, mail)
   if (!found) return { state: 'sin pago', entryId: null }
@@ -590,7 +657,7 @@ export async function registerMail(user, mail) {
     linkMail(twin, mail.id, found.draft.account)
     return { state: 'unido', entryId: twin.id }
   }
-  const id = insertEntry(user.id, found.kind, found.draft, { source: 'ia', reviewed: false, mailId: mail.id })
+  const id = insertEntry(user.id, found.kind, found.draft, { source, reviewed: false, mailId: mail.id })
   saveLines(id, found.draft.lines)
   return { state: 'anotado', entryId: id }
 }
@@ -652,10 +719,12 @@ export function mountFinanzas(app, { requireUser, tooManyAttempts, failAttempt }
     if (twin) {
       if (mailId) linkMail(twin, mailId, entry.account)
       else absorb(twin, entry, { docId, source, lines })
+      notifyUser(req.user.id, 'finanzas')
       return res.json({ id: twin.id, merged: true })
     }
     const id = insertEntry(req.user.id, kind, entry, { docId, source, mailId })
     saveLines(id, lines)
+    notifyUser(req.user.id, 'finanzas')
     res.status(201).json({ id, merged: false })
   })
 
@@ -666,6 +735,7 @@ export function mountFinanzas(app, { requireUser, tooManyAttempts, failAttempt }
     pdb
       .prepare(`UPDATE fin_entries SET reviewed = 1 WHERE user_id = ? AND reviewed = 0${ids ? ` AND id IN (${ids.map(() => '?').join(',')})` : ''}`)
       .run(req.user.id, ...(ids || []))
+    notifyUser(req.user.id, 'finanzas')
     res.json({ ok: true })
   })
 
@@ -678,6 +748,7 @@ export function mountFinanzas(app, { requireUser, tooManyAttempts, failAttempt }
       .prepare('UPDATE fin_entries SET date = ?, concept = ?, merchant = ?, category = ?, amount = ?, current_value = ?, note = ?, account = ?, reviewed = 1, updated_at = ? WHERE id = ?')
       .run(entry.date, entry.concept, entry.merchant, entry.category, entry.amount, entry.current_value, entry.note, entry.account, nowIso(), current.id)
     if (current.kind !== 'inversion' && Array.isArray(req.body?.lines)) saveLines(current.id, cleanLines(current.kind, req.body.lines))
+    notifyUser(req.user.id, 'finanzas')
     res.json({ ok: true })
   })
 
@@ -698,12 +769,14 @@ export function mountFinanzas(app, { requireUser, tooManyAttempts, failAttempt }
       pdb.prepare('DELETE FROM fin_entries WHERE id = ?').run(row.id)
       if (row.doc_id) pdb.prepare('DELETE FROM fin_docs WHERE id = ? AND user_id = ?').run(row.doc_id, req.user.id)
     }
+    notifyUser(req.user.id, 'finanzas')
     res.json({ ok: true, label, removed: same.length })
   })
 
   // Deja de tratar una cuenta como propia: las próximas transferencias hacia ella vuelven a anotarse.
   app.delete('/api/finanzas/cuentas-propias', requireUser, (req, res) => {
     pdb.prepare('DELETE FROM fin_own_accounts WHERE user_id = ? AND key = ?').run(req.user.id, String(req.body?.key || ''))
+    notifyUser(req.user.id, 'finanzas')
     res.json({ ok: true })
   })
 
@@ -712,7 +785,28 @@ export function mountFinanzas(app, { requireUser, tooManyAttempts, failAttempt }
     if (!current) return res.status(404).json({ error: 'No encontrado' })
     pdb.prepare('DELETE FROM fin_entries WHERE id = ?').run(current.id)
     if (current.doc_id) pdb.prepare('DELETE FROM fin_docs WHERE id = ? AND user_id = ?').run(current.doc_id, req.user.id)
+    notifyUser(req.user.id, 'finanzas')
     res.json({ ok: true })
+  })
+
+  // Descarga en CSV de los movimientos personales (del mes pedido o todos).
+  app.get('/api/finanzas/export.csv', requireUser, (req, res) => {
+    const month = /^\d{4}-\d{2}$/.test(String(req.query.mes || '')) ? String(req.query.mes) : ''
+    const rows = month
+      ? pdb.prepare('SELECT date, kind, merchant, concept, category, account, amount, current_value, reviewed, source, note FROM fin_entries WHERE user_id = ? AND substr(date, 1, 7) = ? ORDER BY date DESC, id DESC').all(req.user.id, month)
+      : pdb.prepare('SELECT date, kind, merchant, concept, category, account, amount, current_value, reviewed, source, note FROM fin_entries WHERE user_id = ? ORDER BY date DESC, id DESC').all(req.user.id)
+    const csvCell = (val) => {
+      const s = String(val ?? '')
+      const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s
+      return `"${safe.replace(/"/g, '""')}"`
+    }
+    const header = ['fecha', 'tipo', 'comercio', 'concepto', 'categoria', 'cuenta_tarjeta', 'monto_pen', 'valor_actual_pen', 'revisado', 'origen', 'nota']
+    const linesOut = [header, ...rows.map((r) => [r.date, r.kind, r.merchant, r.concept, r.category, r.account, Number(r.amount || 0).toFixed(2), r.current_value != null ? Number(r.current_value).toFixed(2) : '', r.reviewed ? 'sí' : 'no', r.source, r.note])]
+    const body = '\ufeff' + linesOut.map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n'
+    const suffix = month || new Date().toISOString().slice(0, 10)
+    res.setHeader('Cache-Control', 'private, no-store')
+    res.setHeader('Content-Disposition', `attachment; filename="juntay-finanzas-${suffix}.csv"`)
+    res.type('text/csv; charset=utf-8').send(body)
   })
 
   // El archivo original de la boleta (solo su dueño).

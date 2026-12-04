@@ -1,9 +1,10 @@
 /*
- * Lectura del Gmail de una persona, una sola vez y con su permiso: en la app toca «Conectar mi
- * Gmail», Google le pide autorizar la lectura y le da al navegador una llave que dura una hora.
- * Con esa llave se buscan los avisos de pago del último mes, se lee cada uno y se anota en Mis
- * finanzas; al terminar la llave se revoca. No se guarda la llave ni el texto de los correos, y no
- * se pide permiso para leer más adelante: para los avisos que lleguen después está el reenvío.
+ * Lectura del Gmail de una persona con su permiso: en la app toca «Conectar mi Gmail», Google le
+ * pide autorizar la lectura (gmail.readonly) y entrega al navegador una llave temporal (~1 hora).
+ * Con esa llave el servidor busca avisos de pago recientes, descarga solo los nuevos y los anota
+ * en Mis finanzas. El servidor nunca guarda la llave ni el texto de los correos leídos en lote.
+ * No se revoca el permiso al terminar cada lectura para que las siguientes sincronizaciones sean
+ * de un toque (o silenciosas mientras dure la llave), salvo cuando la persona elige desconectar.
  *
  * Variable: GMAIL_CLIENT_ID, el cliente de Google (de tipo «aplicación web») que pide el permiso
  * gmail.readonly. Va en un proyecto de Google Cloud aparte del que se usa para entrar: mientras
@@ -18,13 +19,43 @@ const OAUTH_URL = String(process.env.GOOGLE_OAUTH_URL || 'https://oauth2.googlea
 /** El cliente de Google para leer Gmail ('' si no está configurado: la app no ofrece conectarlo). */
 export const GMAIL_CLIENT_ID = CLIENT_ID
 const SCOPE = 'https://www.googleapis.com/auth/gmail.readonly'
-/** Cuántos días hacia atrás se buscan avisos. */
+/** Cuántos días hacia atrás se buscan avisos en la lectura completa. */
 export const GMAIL_DAYS = 31
 const MAX_RAW_BYTES = 5_000_000 // un aviso de pago pesa poco; uno más grande no se baja completo
 const TIMEOUT_MS = 20_000
 
-// Lo mismo que se le pide buscar a mano a quien reenvía sus avisos, sin lo que la persona envió.
-const QUERY = `newer_than:${GMAIL_DAYS}d -category:promotions -in:sent -in:drafts -in:chats (yape OR plin OR consumo OR "constancia de pago" OR "pago realizado" OR "pago exitoso" OR transferencia OR "operación realizada" OR "operación exitosa")`
+// Incluye bancos peruanos, billeteras (Yape/Plin), pasarelas y recibos digitales.
+// No excluye -in:sent ni -category:promotions porque ocultan pruebas propias y recibos de apps (Rappi, Uber, Culqi, Niubiz).
+const PAYMENT_TERMS = [
+  'yape',
+  'yapeaste',
+  'plin',
+  'consumo',
+  'transferencia',
+  '"constancia de pago"',
+  '"constancia de operación"',
+  '"constancia de transferencia"',
+  '"aviso de operación"',
+  '"notificación de operación"',
+  '"pago realizado"',
+  '"pago exitoso"',
+  '"operación realizada"',
+  '"operación exitosa"',
+  '"compra aprobada"',
+  '"cargo realizado"',
+  '"cargo en cuenta"',
+  '"comprobante de pago"',
+  '"boleta de venta"',
+  '"boleta electrónica"',
+  '"factura electrónica"',
+  '"enviaste un"',
+  '"recibiste un"',
+].join(' OR ')
+
+export function buildGmailQuery(days = GMAIL_DAYS) {
+  const safeDays = Math.max(1, Math.min(62, Math.round(Number(days) || GMAIL_DAYS)))
+  return `newer_than:${safeDays}d -in:drafts -in:chats -in:trash -in:spam (${PAYMENT_TERMS})`
+}
 
 const form = (fields) => ({
   method: 'POST',
@@ -43,24 +74,28 @@ export async function gmailTokenOk(token) {
     const response = await fetch(`${OAUTH_URL}/tokeninfo`, form({ access_token: token }))
     if (!response.ok) return false
     const info = await response.json()
-    return info.aud === CLIENT_ID && String(info.scope || '').split(/\s+/).includes(SCOPE) && Number(info.expires_in) > 120
+    return info.aud === CLIENT_ID && String(info.scope || '').split(/\s+/).includes(SCOPE) && Number(info.expires_in) > 30
   } catch {
     return false
   }
 }
 
 async function gmail(token, path) {
-  const response = await fetch(`${API_URL}/gmail/v1/users/me${path}`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(TIMEOUT_MS) })
+  const response = await fetch(`${API_URL}/gmail/v1/users/me${path}`, {
+    headers: { Authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  })
   if (!response.ok) throw new Error(`Gmail respondió ${response.status}`)
   return response.json()
 }
 
-/** Los avisos de pago del último mes en ese Gmail: sus identificadores, del más nuevo al más antiguo. */
-export async function gmailNoticeIds(token, max) {
+/** Los avisos de pago recientes en ese Gmail: sus identificadores, del más nuevo al más antiguo. */
+export async function gmailNoticeIds(token, max, days = GMAIL_DAYS) {
   const ids = []
   let page = ''
+  const q = buildGmailQuery(days)
   do {
-    const query = new URLSearchParams({ q: QUERY, maxResults: String(Math.min(100, max - ids.length)) })
+    const query = new URLSearchParams({ q, maxResults: String(Math.min(100, max - ids.length)) })
     if (page) query.set('pageToken', page)
     const data = await gmail(token, `/messages?${query}`)
     for (const message of data.messages || []) ids.push(String(message.id))
@@ -76,7 +111,8 @@ export async function gmailRaw(token, id) {
   return Buffer.from(String(data.raw), 'base64url')
 }
 
-/** Suelta el permiso: la llave deja de servir y Juntay sale de las apps con acceso a esa cuenta. */
+/** Suelta el permiso cuando la persona decide desconectar su Gmail de Juntay. */
 export async function gmailRevoke(token) {
+  if (!token) return
   await fetch(`${OAUTH_URL}/revoke`, form({ token })).catch(() => {})
 }

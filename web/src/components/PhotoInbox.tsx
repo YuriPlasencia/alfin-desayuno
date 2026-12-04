@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { fotos } from '../api'
 import { compressImageFile } from '../lib/image'
+import { useLiveTopic } from '../lib/realtime'
 import { sendInboxPhotoToEvent, sendInboxPhotoToFinanzas } from '../lib/shared'
 import type { EventSummary, InboxPhoto } from '../types'
 import { Button, Icon, Modal } from './ui'
@@ -11,18 +12,18 @@ export const PHOTOS_HREF = '/#fotos'
 /** Cuántas fotos esperan destino y cuántas hay en total (null mientras carga o sin sesión). */
 export function usePendingPhotos() {
   const [counts, setCounts] = useState<{ pending: number; total: number } | null>(null)
-  useEffect(() => {
-    let alive = true
+  const load = useCallback(() => {
     fotos
       .list()
       .then(({ photos }) => {
-        if (alive) setCounts({ pending: photos.filter((p) => !p.finanzas_at && !p.event_at).length, total: photos.length })
+        setCounts({ pending: photos.filter((p) => !p.finanzas_at && !p.event_at).length, total: photos.length })
       })
       .catch(() => {})
-    return () => {
-      alive = false
-    }
   }, [])
+  useEffect(() => {
+    load()
+  }, [load])
+  useLiveTopic(['fotos'], load)
   return counts
 }
 
@@ -81,15 +82,19 @@ export function PhotoInbox({
   }, [opened])
   const input = useRef<HTMLInputElement>(null)
 
-  useEffect(() => {
+  const loadPhotos = useCallback(() => {
     if (onGuest) return setPhotos([])
     fotos
       .list()
       .then((result) => setPhotos(result.photos))
       .catch(() => setPhotos([]))
-    // Solo cambia al entrar o salir.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [Boolean(onGuest)])
+
+  useEffect(() => {
+    loadPhotos()
+  }, [loadPhotos])
+
+  useLiveTopic(['fotos'], loadPhotos)
   const box = useRef<HTMLElement>(null)
   useEffect(() => {
     if (photos && window.location.hash === '#fotos') box.current?.scrollIntoView({ block: 'start' })

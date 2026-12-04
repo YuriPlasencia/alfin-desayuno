@@ -414,7 +414,7 @@
 
 /* En Inicio, Correos de pagos y Mis fotos ocupan todo el ancho: el icono va al costado, no arriba. */
 @media (max-width: 720px) {
-  .fin.is-inicio .mail-inbox > .shot-tile,
+  .fin.is-inicio .mail-inbox .shot-tile,
   .fin.is-inicio .photo-inbox .shot-nav > .shot-tile {
     flex-direction: row;
     align-items: center;
@@ -424,6 +424,18 @@
   .fin-tabs button {
     padding: 0 10px;
   }
+}
+
+.fin-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 440px;
+}
+
+.fin-sync-ok {
+  color: var(--green-ink);
+  font-weight: 600;
 }
 
 .fin-note {

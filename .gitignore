@@ -16,6 +16,8 @@ debug.log
 respaldo-*.json
 *.traineddata
 
-# Notas y claves personales: nunca al repositorio
+# Notas, fotos locales y claves personales: nunca al repositorio
 me/
+pswd/
+photos/
 .taste-skill/

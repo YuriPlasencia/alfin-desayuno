@@ -31,6 +31,6 @@ function shutdown() {
 
 process.on('SIGINT', shutdown)
 process.on('SIGTERM', shutdown)
-console.log('\n  Al Fin Desayuno en marcha')
+console.log('\n  Juntay en marcha')
 console.log('  Web:  http://localhost:5173')
 console.log('  API:  http://localhost:8787/api/health\n')

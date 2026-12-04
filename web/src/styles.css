@@ -3557,12 +3557,80 @@ select {
 
 .portal-top {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 14px 28px;
+  gap: 10px 16px;
+  padding: 12px 28px;
   background: var(--rail);
   color: #fff;
+}
+
+.portal-nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.portal-nav-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  color: var(--rail-ink);
+  font-size: 13.5px;
+  font-weight: 650;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.portal-nav-item:hover {
+  background: var(--rail-2);
+  color: #fff;
+}
+
+.portal-nav-item.is-active {
+  background: var(--board);
+  color: var(--blue);
+  box-shadow: var(--magnet-shadow);
+}
+
+.portal-nav-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--rail-2);
+  color: #fff;
+  font-style: normal;
+  font-size: 12.5px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+.portal-nav-item.is-active .portal-nav-badge {
+  background: var(--blue-soft);
+  color: var(--blue-ink);
+}
+
+@media (max-width: 720px) {
+  .portal-nav {
+    order: 3;
+    width: 100%;
+    justify-content: stretch;
+    padding-top: 4px;
+    border-top: 1px solid rgba(201, 211, 245, 0.16);
+  }
+
+  .portal-nav-item {
+    flex: 1;
+    justify-content: center;
+    padding: 0 8px;
+    font-size: 13px;
+  }
 }
 
 .portal-user {
@@ -6764,7 +6832,43 @@ select {
   gap: 12px;
 }
 
-.mail-inbox > .shot-tile {
+.mail-bar-wrap {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.mail-inbox > .shot-tile,
+.mail-bar-wrap > .shot-tile {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+}
+
+.mail-quick-sync {
+  align-self: center;
+  flex: none;
+  white-space: nowrap;
+}
+
+@media (max-width: 560px) {
+  .mail-bar-wrap {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .mail-quick-sync {
+    align-self: stretch;
+    justify-content: center;
+  }
+}
+
+.mail-sync-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   width: 100%;
 }
 

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Al Fin Desayuno - organizacion del desayuno del equipo (16 personas / 80 invitados)",
+  "description": "Juntay - finanzas personales con foto o correo y organización de eventos en grupo",
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "dev:server": "node --watch server/index.js",

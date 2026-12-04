@@ -37,6 +37,8 @@ function migratePlatformFile(oldPath, newPath) {
 
 pdb.exec(`
   PRAGMA journal_mode = WAL;
+  PRAGMA synchronous = NORMAL;
+  PRAGMA busy_timeout = 5000;
   PRAGMA foreign_keys = ON;
 
   CREATE TABLE IF NOT EXISTS meta (
@@ -464,4 +466,13 @@ export function clearMemberLink(slug, memberId) {
 export function registerEvent(slug, code) {
   if (getEvent(slug)) return
   pdb.prepare('INSERT INTO events (slug, code_hash, created_by, created_at) VALUES (?, ?, NULL, ?)').run(slug, hashCode(code), nowIso())
+}
+
+export function closePlatformDb() {
+  try {
+    pdb.exec('PRAGMA wal_checkpoint(PASSIVE)')
+    pdb.close()
+  } catch {
+    /* ignorar al apagar */
+  }
 }

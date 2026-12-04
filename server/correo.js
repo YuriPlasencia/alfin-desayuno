@@ -5,18 +5,13 @@ import { nowIso } from './db.js'
 import { saveInboxPhoto } from './fotos.js'
 import { GMAIL_CLIENT_ID, GMAIL_DAYS, gmailNoticeIds, gmailRaw, gmailRevoke, gmailTokenOk } from './gmail.js'
 import { pdb } from './platform.js'
+import { notifyUser } from './realtime.js'
 
 /*
- * Correos por revisar: cada persona tiene una dirección privada (<clave>@INBOUND_DOMAIN). Lo que
- * reenvía ahí (el aviso de su banco, la constancia de Yape o Plin, el recibo de un delivery)
- * queda en su lista; después lo lleva a Mis finanzas, donde se lee y se revisa antes de guardar.
- * Por esta vía Juntay no entra al buzón de nadie: solo ve lo que la persona le reenvía. Aparte, y
- * solo si ella lo autoriza en Google, se leen una vez los avisos del último mes de su Gmail (gmail.js).
- *
- * Recepción con Resend: el dominio recibe el correo y avisa a POST /api/correo/entrante (evento
- * email.received, firmado). El aviso no trae el contenido: se pide a la API de Resend.
- * Variables: INBOUND_DOMAIN, RESEND_WEBHOOK_SECRET y RESEND_API_KEY. Si falta alguna, todo esto
- * queda apagado y la app no muestra la dirección.
+ * Correos por revisar y sincronización con Gmail:
+ * 1) Reenvío 24/7 (<clave>@INBOUND_DOMAIN con Resend): lo que llega se lee y se anota solo en vivo.
+ * 2) Sincronización con Gmail (gmail.js): con permiso gmail.readonly, busca avisos de pago recientes,
+ *    descarga solo los que aún no vio y los anota al instante en Mis finanzas.
  */
 
 const DOMAIN = String(process.env.INBOUND_DOMAIN || '').trim().toLowerCase().replace(/^@/, '')
@@ -25,21 +20,23 @@ const API_KEY = String(process.env.RESEND_API_KEY || '').trim()
 // Solo cambia en las pruebas, para apuntar a un servidor de mentira.
 const API_URL = String(process.env.RESEND_API_URL || 'https://api.resend.com').replace(/\/+$/, '')
 
-/** ¿Está configurada la recepción de correos? */
+/** ¿Está configurada la recepción de correos por reenvío (Resend)? */
 export const MAIL_INBOX = Boolean(DOMAIN && WEBHOOK_SECRET && API_KEY)
-/** ¿Se ofrece leer el Gmail de la persona, una vez y con su permiso? (hace falta la lectura con Claude) */
-export const GMAIL_READ = Boolean(MAIL_INBOX && GMAIL_CLIENT_ID && AI_ENABLED)
+/** ¿Se ofrece conectar Gmail para sincronizar avisos de pago? */
+export const GMAIL_READ = Boolean(GMAIL_CLIENT_ID)
+/** ¿Está activa alguna vía de correos de pagos? */
+export const MAIL_ENABLED = MAIL_INBOX || GMAIL_READ
 
 const MAX_MAILS = 60 // por persona, para que la lista no crezca sin fin
-const MAX_AUTO_DAY = 40 // correos que se leen solos por persona en un día; el resto espera en la lista
-// Lotes: varios avisos reenviados juntos como adjuntos (la importación de los últimos 2 meses).
+const MAX_AUTO_DAY = 60 // correos que se leen solos por persona en un día; el resto espera en la lista
+// Lotes: varios avisos reenviados juntos como adjuntos (la importación de los últimos 2 meses) o traídos de Gmail.
 const MAX_RAW_BYTES = 30_000_000 // un reenvío de Gmail llega hasta 25 MB
 const MAX_BUNDLE = 300 // avisos que se toman de un lote
-const MAX_BUNDLE_DAY = 400 // avisos de lotes que se leen por persona en un día (cada uno es una lectura de Claude)
+const MAX_BUNDLE_DAY = 400 // avisos de lotes que se leen por persona en un día
 const BUNDLE_DAYS = 70 // solo los últimos 2 meses (con margen): lo más antiguo no se lee
 const BUNDLE_WORKERS = 3 // lecturas a la vez
 const GMAIL_WORKERS = 4 // avisos de Gmail que se bajan a la vez
-const MAX_GMAIL_DAY = 4 // lecturas de Gmail por persona en un día
+const MAX_GMAIL_DAY = 30 // sincronizaciones con correos nuevos por persona en un día
 const STALLED_MS = 15 * 60_000 // un lote que no avanza en este tiempo se interrumpió (p. ej. el servidor se reinició)
 const MAX_BODY = 20_000 // caracteres del texto que se guardan
 const MAX_MAIL_PHOTOS = 3 // imágenes adjuntas que pasan a Mis fotos
@@ -75,25 +72,18 @@ function addColumns(table, columns) {
   }
 }
 addColumns('inbox_mails', [
-  // auto: qué pasó al leerlo solo: 'anotado', 'unido' (ese pago ya estaba), 'sin pago', 'propia' (una
-  // transferencia a una cuenta de la misma persona), 'lote' (traía varios correos adjuntos, ver bundle)
-  // o '' (espera a la persona).
   ['auto', "TEXT NOT NULL DEFAULT ''"],
-  // entry_id: el movimiento de Mis finanzas en que quedó.
   ['entry_id', 'INTEGER'],
-  // message_key: el Message-ID del aviso, para no anotarlo dos veces si también llega en un lote.
   ['message_key', "TEXT NOT NULL DEFAULT ''"],
-  // bundle: el avance de un lote de correos adjuntos (JSON, ver processBundle); '' si es un correo suelto.
   ['bundle', "TEXT NOT NULL DEFAULT ''"],
 ])
 addColumns('mail_boxes', [
-  // La bienvenida que invita a traer los pagos de los últimos 2 meses: cuándo se respondió y qué ('si' o 'no').
   ['welcomed_at', "TEXT NOT NULL DEFAULT ''"],
   ['welcome_answer', "TEXT NOT NULL DEFAULT ''"],
+  ['gmail_sync_at', "TEXT NOT NULL DEFAULT ''"],
 ])
 pdb.exec(`
-  -- Avisos ya leídos, por su Message-ID: reenviar otra vez el mismo lote no anota nada dos veces.
-  -- via: 'correo' (llegó suelto) o 'lote' (adjunto en un reenvío de varios).
+  -- Avisos ya leídos, por su Message-ID (id:...) o ID de Gmail (g:...): no se anotan dos veces.
   CREATE TABLE IF NOT EXISTS mail_seen (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     message_key TEXT NOT NULL,
@@ -108,9 +98,9 @@ pdb.exec(`
 // Sin 0, 1, i, l ni o: la dirección se puede dictar o copiar a mano sin confundirse.
 const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789'
 const newToken = () => Array.from(crypto.randomBytes(14), (byte) => ALPHABET[byte % ALPHABET.length]).join('')
-const addressOf = (token) => `${token}@${DOMAIN}`
+const addressOf = (token) => (DOMAIN ? `${token}@${DOMAIN}` : '')
 
-/** La dirección de la persona; la crea la primera vez. */
+/** La casilla de la persona; la crea la primera vez. */
 function boxOf(userId) {
   const row = pdb.prepare('SELECT token FROM mail_boxes WHERE user_id = ?').get(userId)
   if (row) return row.token
@@ -121,6 +111,7 @@ function boxOf(userId) {
 
 /** La clave de una dirección de este dominio ('' si es de otro). Acepta «Nombre <clave@dominio>». */
 function tokenOf(recipient) {
+  if (!DOMAIN) return ''
   const address = (/<([^>]+)>/.exec(String(recipient || ''))?.[1] || String(recipient || '')).trim().toLowerCase()
   const at = address.lastIndexOf('@')
   if (at < 1 || address.slice(at + 1) !== DOMAIN) return ''
@@ -171,7 +162,6 @@ export function htmlToText(html) {
     .replace(/<(script|style|head|title)\b[\s\S]*?<\/\1>/gi, ' ')
     .replace(/<a\b[^>]*?href\s*=\s*["']?(https?:[^"'\s>]+)[^>]*>([\s\S]*?)<\/a>/gi, (_all, href, label) => {
       const text = label.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
-      // Los enlaces de seguimiento son larguísimos y no dicen nada: solo queda su texto.
       if (href.length > 300) return text
       return text && text !== href ? `${text} (${href})` : href
     })
@@ -181,7 +171,7 @@ export function htmlToText(html) {
     .replace(/&#(\d+);/g, (all, code) => fromCode(Number(code), all))
     .replace(/&#x([0-9a-f]+);/gi, (all, code) => fromCode(parseInt(code, 16), all))
     .replace(/&([a-z]+);/gi, (all, name) => ENTITIES[name] ?? ENTITIES[name.toLowerCase()] ?? all)
-    .replace(/[ \t ​‌﻿]+/g, ' ')
+    .replace(/[ \t\u00a0\u200b\u200c\ufeff]+/g, ' ')
     .replace(/ ?\n ?/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
@@ -195,7 +185,6 @@ async function resend(path) {
   return response.json()
 }
 
-// Los adjuntos se bajan de una dirección que entrega Resend: solo por https (salvo en las pruebas).
 const DOWNLOADABLE = API_URL.startsWith('https://') ? /^https:\/\//i : /^https?:\/\//i
 
 /** El contenido de un adjunto, o null si no se pudo bajar o pesa más de lo permitido. */
@@ -238,9 +227,7 @@ async function noticeOf(raw) {
 
 /**
  * Los avisos que trae un reenvío de varios correos a la vez (Gmail y Outlook los mandan como
- * adjuntos message/rfc822). Se lee el correo original completo que guarda Resend, porque su lista
- * de adjuntos no dice si incluye estos. null si no es un lote; si lo es, cada aviso con su
- * remitente, asunto, fecha y texto. Solo se guarda en memoria: el texto de un lote no va a la base.
+ * adjuntos message/rfc822).
  */
 export async function bundleOf(mail) {
   if (!mail?.raw?.download_url) return null
@@ -259,7 +246,7 @@ export async function bundleOf(mail) {
     try {
       items.push(await noticeOf(part.content))
     } catch {
-      items.push(null) // no se pudo abrir: cuenta como fallido
+      items.push(null)
     }
   }
   return { items, extra: Math.max(0, parts.length - MAX_BUNDLE) }
@@ -270,8 +257,6 @@ const mimeOf = (file) => String(file?.content_type || '').toLowerCase().split(';
 
 /**
  * Recibe un correo: busca de quién es la dirección, pide el contenido a Resend y lo guarda.
- * Las imágenes adjuntas pasan a Mis fotos (ahí se llevan a un evento o a las finanzas); el
- * primer PDF adjunto se guarda con el correo. Devuelve qué hizo, para el registro.
  */
 async function receive(data) {
   const recipients = [data.received_for, data.to, data.cc, data.bcc].flat().filter(Boolean)
@@ -292,8 +277,6 @@ async function receive(data) {
   const subject = String(mail.subject || data.subject || '').replace(/\s+/g, ' ').trim().slice(0, 200)
   const key = messageKey({ messageId: mail.message_id, sender, subject, date: mail.created_at || '', body })
 
-  // Varios avisos adjuntos en un solo correo: se guarda el correo con el avance del lote y cada
-  // aviso se lee aparte (processBundle). Sus adjuntos no pasan a Mis fotos.
   const bundle = await bundleOf(mail).catch(() => null)
   if (bundle) {
     const stats = JSON.stringify({ ...emptyStats(bundle.items.length + bundle.extra), over: bundle.extra })
@@ -303,13 +286,13 @@ async function receive(data) {
           .prepare("INSERT INTO inbox_mails (user_id, resend_id, sender, subject, body, auto, bundle, created_at) VALUES (?, ?, ?, ?, ?, 'lote', ?, ?)")
           .run(userId, resendId, sender, subject, body, stats, nowIso()).lastInsertRowid,
       )
-      return { note: `lote de ${bundle.items.length + bundle.extra} correos`, id, items: bundle.items }
+      notifyUser(userId, 'correo')
+      return { note: `lote de ${bundle.items.length + bundle.extra} correos`, id, items: bundle.items, userId }
     } catch {
       return { note: 'repetido' }
     }
   }
 
-  // Todo lo que hay que bajar se baja antes de escribir en la base.
   const listed = (mail.attachments || data.attachments || []).length
     ? (await resend(`/emails/receiving/${encodeURIComponent(resendId)}/attachments?limit=20`)).data || []
     : []
@@ -327,7 +310,6 @@ async function receive(data) {
     }
   }
 
-  // Si el mismo aviso llegó dos veces a la vez, el segundo choca con resend_id y no guarda nada.
   let id
   try {
     id = Number(
@@ -339,14 +321,16 @@ async function receive(data) {
     return { note: 'repetido' }
   }
   const photos = images.filter((image) => saveInboxPhoto(userId, image).id).length
-  if (photos) pdb.prepare('UPDATE inbox_mails SET photos = ? WHERE id = ?').run(photos, id)
-  return { note: `guardado (${photos} fotos${pdf ? ', 1 PDF' : ''})`, id }
+  if (photos) {
+    pdb.prepare('UPDATE inbox_mails SET photos = ? WHERE id = ?').run(photos, id)
+    notifyUser(userId, 'fotos')
+  }
+  notifyUser(userId, 'correo')
+  return { note: `guardado (${photos} fotos${pdf ? ', 1 PDF' : ''})`, id, userId }
 }
 
 /**
- * Hace sitio para un correo nuevo. Con las reglas de reenvío la lista se llena sola: al llegar al
- * tope se va el más antiguo que ya está en Mis finanzas (o que no era un pago). Los que la persona
- * todavía no revisó no se tocan: si todos están así, el correo nuevo no entra.
+ * Hace sitio para un correo nuevo.
  */
 function makeRoom(userId) {
   if (pdb.prepare('SELECT COUNT(*) AS n FROM inbox_mails WHERE user_id = ?').get(userId).n < MAX_MAILS) return true
@@ -357,10 +341,7 @@ function makeRoom(userId) {
 }
 
 /**
- * Lee solo un correo recién guardado y lo anota en Mis finanzas (onMail es registerMail, de
- * finanzas.js). No se intenta con la confirmación de Gmail ni con un correo que trae PDF (ese
- * archivo se lee al llevarlo a mano), ni pasado el tope del día. Si no se puede, el correo
- * queda en la lista como antes, a la espera de la persona.
+ * Lee solo un correo recién guardado y lo anota en Mis finanzas.
  */
 async function annotate(id, onMail) {
   const row = pdb.prepare('SELECT * FROM inbox_mails WHERE id = ?').get(id)
@@ -375,51 +356,55 @@ async function annotate(id, onMail) {
   pdb
     .prepare('UPDATE inbox_mails SET auto = ?, entry_id = ?, finanzas_at = CASE WHEN ? THEN ? ELSE finanzas_at END WHERE id = ?')
     .run(state, entryId, inFinanzas ? 1 : 0, nowIso(), row.id)
-  // Si después llega en un lote (la importación de los últimos 2 meses), no se vuelve a anotar.
   if (row.message_key) pdb.prepare("INSERT OR IGNORE INTO mail_seen (user_id, message_key, via, created_at) VALUES (?, ?, 'correo', ?)").run(row.user_id, row.message_key, nowIso())
+  notifyUser(row.user_id, 'correo')
+  if (inFinanzas) notifyUser(row.user_id, 'finanzas')
   return state
-}
-
-/** Sin la lectura con Claude, un lote no se puede leer: queda cerrado con todos sus avisos sin anotar. */
-function finishUnread(id) {
-  const row = pdb.prepare('SELECT bundle FROM inbox_mails WHERE id = ?').get(id)
-  const stats = { ...emptyStats(0), ...JSON.parse(row?.bundle || '{}') }
-  pdb.prepare('UPDATE inbox_mails SET bundle = ? WHERE id = ?').run(JSON.stringify({ ...stats, done: stats.total, failed: stats.total - stats.over, finished: true, updated_at: nowIso() }), id)
-  return 'lote sin lectura'
 }
 
 // own: transferencias a una cuenta que la persona marcó como suya (no son gastos y no se anotan).
 const emptyStats = (total) => ({ total, done: 0, added: 0, merged: 0, none: 0, own: 0, failed: 0, repeated: 0, old: 0, over: 0, finished: false, updated_at: nowIso() })
 
 /**
- * Lee uno por uno los avisos de un lote y anota cada pago en Mis finanzas (onMail es registerMail).
- * Se saltan los que ya se leyeron antes (por su Message-ID), los de más de 2 meses y los que pasen
- * el tope del día. El avance se guarda en el correo del lote para mostrarlo en la lista.
+ * Lee uno por uno los avisos de un lote y anota cada pago en Mis finanzas.
  */
 async function processBundle(id, items, onMail) {
   const row = pdb.prepare('SELECT * FROM inbox_mails WHERE id = ?').get(id)
   const user = row && pdb.prepare('SELECT id, name, email FROM users WHERE id = ?').get(row.user_id)
   if (!user) return 'sin cuenta'
   const stats = { ...emptyStats(0), ...JSON.parse(row.bundle || '{}') }
-  const save = () => {
+  let lastPush = 0
+  const save = (force = false) => {
     stats.updated_at = nowIso()
     pdb.prepare('UPDATE inbox_mails SET bundle = ? WHERE id = ?').run(JSON.stringify(stats), id)
+    const now = Date.now()
+    if (force || now - lastPush >= 1200) {
+      lastPush = now
+      notifyUser(user.id, 'correo')
+    }
   }
   const since = new Date(Date.now() - 86_400_000).toISOString()
   let quota = MAX_BUNDLE_DAY - pdb.prepare("SELECT COUNT(*) AS n FROM mail_seen WHERE user_id = ? AND via = 'lote' AND created_at >= ?").get(user.id, since).n
   const cutoff = Date.now() - BUNDLE_DAYS * 86_400_000
   const taken = new Set()
   const queue = [...items]
+  const markSeen = (key) => {
+    if (key) pdb.prepare("INSERT OR IGNORE INTO mail_seen (user_id, message_key, via, created_at) VALUES (?, ?, 'lote', ?)").run(user.id, key, nowIso())
+  }
 
-  // Ya llegó suelto (la regla de reenvío manda el aviso tal cual): sirve para los que se guardaron
-  // antes de que existiera mail_seen, sin su Message-ID.
   const arrivedAlone = (item) =>
     item.body.trim() && pdb.prepare("SELECT 1 FROM inbox_mails WHERE user_id = ? AND bundle = '' AND subject = ? AND body = ?").get(user.id, item.subject, item.body)
   const one = async (item) => {
     if (!item) return void (stats.failed += 1)
-    if (taken.has(item.key) || pdb.prepare('SELECT 1 FROM mail_seen WHERE user_id = ? AND message_key = ?').get(user.id, item.key) || arrivedAlone(item)) return void (stats.repeated += 1)
+    if (taken.has(item.key) || pdb.prepare('SELECT 1 FROM mail_seen WHERE user_id = ? AND message_key = ?').get(user.id, item.key) || arrivedAlone(item)) {
+      markSeen(item.gmailKey)
+      return void (stats.repeated += 1)
+    }
     taken.add(item.key)
-    if (item.date && Date.parse(item.date) < cutoff) return void (stats.old += 1)
+    if (item.date && Date.parse(item.date) < cutoff) {
+      markSeen(item.gmailKey)
+      return void (stats.old += 1)
+    }
     if (quota <= 0) return void (stats.over += 1)
     quota -= 1
     const { state } = await onMail(user, { id, sender: item.sender, subject: item.subject, body: item.body, created_at: item.date || row.created_at }).catch(() => ({ state: '' }))
@@ -428,8 +413,11 @@ async function processBundle(id, items, onMail) {
     else if (state === 'sin pago') stats.none += 1
     else if (state === 'propia') stats.own += 1
     else stats.failed += 1
-    // Solo lo que se pudo leer queda como visto: si Claude falló, reenviar el lote lo intenta de nuevo.
-    if (state) pdb.prepare("INSERT OR IGNORE INTO mail_seen (user_id, message_key, via, created_at) VALUES (?, ?, 'lote', ?)").run(user.id, item.key, nowIso())
+    // Solo lo que se pudo leer queda como visto: si falló, volver a sincronizar lo intenta de nuevo.
+    if (state) {
+      markSeen(item.key)
+      markSeen(item.gmailKey)
+    }
   }
   const worker = async () => {
     while (queue.length) {
@@ -441,15 +429,16 @@ async function processBundle(id, items, onMail) {
   try {
     await Promise.all(Array.from({ length: BUNDLE_WORKERS }, worker))
   } finally {
-    stats.done = stats.total // incluye los que no se tomaron por pasar el tope del lote
+    stats.done = stats.total
     stats.finished = true
-    save()
     pdb.prepare('UPDATE inbox_mails SET finanzas_at = ? WHERE id = ?').run(nowIso(), id)
+    save(true)
+    if (stats.added || stats.merged) notifyUser(user.id, 'finanzas')
   }
   return `lote: ${stats.added} anotados, ${stats.merged} unidos, ${stats.none} sin pago, ${stats.repeated} repetidos, ${stats.old} antiguos, ${stats.failed} fallidos, ${stats.over} sobre el tope`
 }
 
-// ---------- lectura del Gmail, una vez y con permiso ----------
+// ---------- lectura del Gmail con permiso ----------
 
 /** ¿Hay una lectura de Gmail en curso para esta persona? */
 const gmailRunning = (userId) =>
@@ -462,45 +451,34 @@ const gmailRunning = (userId) =>
     })
 
 /**
- * Baja los avisos de pago encontrados en el Gmail de la persona y los lee como un lote. El texto
- * de cada aviso solo pasa por la memoria; al terminar (bien o mal) se suelta el permiso.
+ * Baja solo los avisos de pago nuevos del Gmail de la persona y los anota como un lote.
+ * El texto de cada aviso solo pasa por la memoria; la llave no se guarda en la base.
  */
 async function readGmail(token, id, ids, onMail) {
-  try {
-    const items = []
-    const queue = [...ids]
-    const worker = async () => {
-      while (queue.length) {
-        const messageId = queue.shift()
-        try {
-          const raw = await gmailRaw(token, messageId)
-          items.push(raw ? await noticeOf(raw) : null)
-        } catch {
-          items.push(null) // no se pudo bajar o abrir: cuenta como fallido
-        }
+  const items = []
+  const queue = [...ids]
+  const worker = async () => {
+    while (queue.length) {
+      const messageId = queue.shift()
+      try {
+        const raw = await gmailRaw(token, messageId)
+        const notice = raw ? await noticeOf(raw) : null
+        items.push(notice ? { ...notice, gmailKey: `g:${messageId}` } : null)
+      } catch {
+        items.push(null)
       }
     }
-    await Promise.all(Array.from({ length: GMAIL_WORKERS }, worker))
-    return await processBundle(id, items, onMail)
-  } finally {
-    await gmailRevoke(token)
   }
+  await Promise.all(Array.from({ length: GMAIL_WORKERS }, worker))
+  return processBundle(id, items, onMail)
 }
 
 // ---------- API ----------
 
-// Lo que el programa de correo agrega al reenviar: no dice nada del pago.
 const FORWARD_NOISE = /^(?:-{2,}\s*(?:forwarded message|mensaje reenviado)\s*-{2,}|(?:de|from|date|fecha|subject|asunto|to|para|enviado el|sent)\s*:.*)$/gim
 
-/**
- * ¿Es el correo con el que Gmail pide confirmar una dirección de reenvío? Llega cuando la persona
- * agrega su dirección de Juntay en Gmail, y trae un código que hay que escribir allá: se devuelve
- * ese código (y la cuenta de Gmail que lo pidió) para mostrarlo destacado. null si es otro correo.
- * Solo se saca el código, nunca el enlace: confirmar se hace en el Gmail de la persona.
- */
 export function gmailConfirm({ sender, subject, body }) {
   if (!/forwarding-noreply@google\.com/i.test(String(sender || ''))) return null
-  // Asunto: «(#123456789) Confirmación de reenvío de Gmail: recibir correo de persona@gmail.com».
   const code =
     /\(#\s*(\d{6,12})\s*\)/.exec(String(subject || ''))?.[1] ||
     /(?:confirmation code|c[oó]digo de confirmaci[oó]n)\s*:?\s*(\d{6,12})/i.exec(String(body || ''))?.[1]
@@ -514,7 +492,6 @@ const publicRow = (row) => ({
   sender: row.sender,
   subject: row.subject,
   confirm: gmailConfirm(row),
-  // Lo que pasó al leerlo solo y, si quedó en Mis finanzas, el movimiento (null si ya se borró).
   auto: row.auto,
   entry: row.entry_kind ? { id: row.entry_id, kind: row.entry_kind, date: row.entry_date, amount: row.entry_amount, merchant: row.entry_merchant, account: row.entry_account } : null,
   preview: row.body.replace(FORWARD_NOISE, ' ').replace(/\s+/g, ' ').trim().slice(0, 140),
@@ -525,7 +502,6 @@ const publicRow = (row) => ({
   bundle: bundleState(row.bundle),
 })
 
-/** El avance de un lote, para la lista; stalled: se quedó a medias (el servidor se reinició). */
 function bundleState(json) {
   if (!json) return null
   try {
@@ -537,7 +513,6 @@ function bundleState(json) {
   }
 }
 
-// Cada correo con el movimiento en que quedó (la tabla fin_entries es de finanzas.js).
 const ENTRY = `e.kind AS entry_kind, e.date AS entry_date, e.amount AS entry_amount, e.merchant AS entry_merchant, e.account AS entry_account
   FROM inbox_mails m LEFT JOIN fin_entries e ON e.id = m.entry_id AND e.user_id = m.user_id`
 const LIST = `SELECT m.id, m.sender, m.subject, substr(m.body, 1, 400) AS body, m.doc_name, m.photos, m.created_at, m.finanzas_at, m.auto, m.entry_id, m.bundle, ${ENTRY}`
@@ -549,8 +524,10 @@ export function mailFor(userId, id) {
   return row ? { sender: row.sender, subject: row.subject, body: row.body, created_at: row.created_at } : null
 }
 
+const safeFilename = (name) => String(name || 'adjunto.pdf').replace(/[^\w.\- ]+/g, '_').slice(0, 80) || 'adjunto.pdf'
+
 export function mountCorreo(app, { requireUser, onMail }) {
-  // El aviso de Resend. Llega sin sesión: lo único que lo autoriza es la firma.
+  // El aviso de Resend. Llega sin sesión: lo único que lo autoriza es la firma Svix.
   app.post('/api/correo/entrante', async (req, res) => {
     if (!MAIL_INBOX) return res.status(404).end()
     const signed = validSignature({ id: req.get('svix-id'), timestamp: req.get('svix-timestamp'), signature: req.get('svix-signature'), body: req.rawBody })
@@ -561,15 +538,13 @@ export function mountCorreo(app, { requireUser, onMail }) {
       const { note, id, items } = await receive(event.data)
       console.log(`[correo] ${note}`)
       res.json({ ok: true })
-      // Ya guardado y con el aviso respondido, se lee solo: si esto falla, el correo sigue en la lista.
       if (id && onMail) {
-        const reading = items ? (AI_ENABLED ? processBundle(id, items, onMail) : Promise.resolve(finishUnread(id))) : annotate(id, onMail)
+        const reading = items ? processBundle(id, items, onMail) : annotate(id, onMail)
         reading
           .then((result) => console.log(`[correo] ${id}: ${result}`))
           .catch((err) => console.error('[correo] no se pudo anotar solo:', err?.message || err))
       }
     } catch (err) {
-      // Con un error, Resend vuelve a avisar más tarde.
       console.error('[correo] no se pudo recibir:', err?.message || err)
       res.status(500).json({ error: 'No se pudo recibir el correo' })
     }
@@ -577,74 +552,113 @@ export function mountCorreo(app, { requireUser, onMail }) {
 
   app.get('/api/correo', requireUser, (req, res) => {
     res.setHeader('Cache-Control', 'no-store')
-    if (!MAIL_INBOX) return res.json({ enabled: false, auto: false, address: '', mails: [], max: MAX_MAILS })
+    if (!MAIL_ENABLED) return res.json({ enabled: false, auto: false, forwarding: false, address: '', mails: [], max: MAX_MAILS })
     const rows = pdb.prepare(`${LIST} WHERE m.user_id = ? ORDER BY m.id DESC`).all(req.user.id)
-    // auto: los correos se leen y se anotan solos al llegar (hace falta la lectura con Claude).
-    const auto = Boolean(onMail) && AI_ENABLED
-    const address = addressOf(boxOf(req.user.id))
-    const box = pdb.prepare('SELECT welcomed_at, welcome_answer FROM mail_boxes WHERE user_id = ?').get(req.user.id)
-    // welcome: todavía no respondió la invitación a traer los pagos de los últimos 2 meses.
-    // gmail: el cliente de Google con el que la app pide permiso para leer el último mes ('' si no se ofrece).
+    const auto = Boolean(onMail)
+    const token = boxOf(req.user.id)
+    const address = MAIL_INBOX ? addressOf(token) : ''
+    const box = pdb.prepare('SELECT welcomed_at, welcome_answer, gmail_sync_at FROM mail_boxes WHERE user_id = ?').get(req.user.id)
+    // ¿Ya llegó al menos un pago reenviado automáticamente (no el código de Gmail ni una lectura de Gmail)?
+    const lastInbound = pdb
+      .prepare("SELECT MAX(created_at) AS at FROM inbox_mails WHERE user_id = ? AND resend_id NOT LIKE 'gmail:%' AND sender NOT LIKE '%forwarding-noreply@google.com%'")
+      .get(req.user.id)?.at || ''
     const gmail = auto && GMAIL_READ ? GMAIL_CLIENT_ID : ''
-    res.json({ enabled: true, auto, address, mails: rows.map(publicRow), max: MAX_MAILS, welcome: auto && !box?.welcomed_at, welcome_answer: box?.welcome_answer || '', gmail, gmail_days: GMAIL_DAYS })
+    res.json({
+      enabled: true,
+      auto,
+      ai: AI_ENABLED,
+      forwarding: MAIL_INBOX,
+      forwarding_active: Boolean(lastInbound),
+      last_inbound_at: lastInbound,
+      address,
+      mails: rows.map(publicRow),
+      max: MAX_MAILS,
+      welcome: auto && !box?.welcomed_at,
+      welcome_answer: box?.welcome_answer || '',
+      gmail,
+      gmail_days: GMAIL_DAYS,
+      gmail_sync_at: box?.gmail_sync_at || '',
+    })
   })
 
-  // La persona autorizó en Google leer su Gmail y la app manda la llave (dura una hora y no se guarda).
-  // Se buscan los avisos de pago del último mes y se leen como una importación, que aparece en la lista.
+  // Sincroniza el Gmail de la persona (inicial de 31 días o incremental de los últimos días).
+  // Salta al instante los avisos cuyo ID de Gmail ya fue leído: si no hay nuevos, responde en milisegundos sin ensuciar la lista.
   app.post('/api/correo/gmail', requireUser, async (req, res) => {
     if (!GMAIL_READ || !onMail) return res.status(404).json({ error: 'La lectura de Gmail no está activa' })
     const token = String(req.body?.access_token || '')
-    if (gmailRunning(req.user.id)) return res.status(409).json({ error: 'Ya se está leyendo tu Gmail. Espera a que termine.' })
+    if (gmailRunning(req.user.id)) return res.status(409).json({ error: 'Ya se está sincronizando tu Gmail. Espera unos segundos.' })
     const since = new Date(Date.now() - 86_400_000).toISOString()
     if (pdb.prepare("SELECT COUNT(*) AS n FROM inbox_mails WHERE user_id = ? AND resend_id LIKE 'gmail:%' AND created_at >= ?").get(req.user.id, since).n >= MAX_GMAIL_DAY) {
-      return res.status(429).json({ error: 'Ya leíste tu Gmail varias veces hoy. Vuelve a intentarlo mañana.' })
+      return res.status(429).json({ error: 'Ya sincronizaste muchos lotes de Gmail hoy. Vuelve a intentarlo más tarde.' })
     }
-    if (!(await gmailTokenOk(token))) return res.status(401).json({ error: 'Google no confirmó el permiso. Vuelve a intentarlo.' })
-    let ids
+    if (!(await gmailTokenOk(token))) return res.status(401).json({ error: 'El permiso de Google venció o no es válido. Vuelve a conectar tu Gmail.' })
+
+    boxOf(req.user.id)
+    const box = pdb.prepare('SELECT gmail_sync_at FROM mail_boxes WHERE user_id = ?').get(req.user.id)
+    // Si ya había sincronizado antes y no pide un rango explícito, busca los últimos 7 días; la primera vez, 31 días.
+    const defaultDays = box?.gmail_sync_at ? 7 : GMAIL_DAYS
+    const days = Math.max(1, Math.min(62, Math.round(Number(req.body?.days) || defaultDays)))
+
+    let allIds
     try {
-      ids = await gmailNoticeIds(token, MAX_BUNDLE)
+      allIds = await gmailNoticeIds(token, MAX_BUNDLE, days)
     } catch (err) {
       console.error('[correo] no se pudo buscar en Gmail:', err?.message || err)
-      await gmailRevoke(token)
       return res.status(502).json({ error: 'No se pudo leer tu Gmail. Vuelve a intentarlo en un momento.' })
     }
+
+    const seenStmt = pdb.prepare('SELECT 1 FROM mail_seen WHERE user_id = ? AND message_key = ?')
+    const ids = allIds.filter((gid) => !seenStmt.get(req.user.id, `g:${gid}`))
+    const syncedAt = nowIso()
+    pdb.prepare('UPDATE mail_boxes SET gmail_sync_at = ? WHERE user_id = ?').run(syncedAt, req.user.id)
+    notifyUser(req.user.id, 'correo')
+
     if (!ids.length) {
-      await gmailRevoke(token)
-      return res.json({ id: null, total: 0 })
+      return res.json({ id: null, total: 0, checked: allIds.length, up_to_date: true, gmail_sync_at: syncedAt })
     }
     if (!makeRoom(req.user.id)) {
-      await gmailRevoke(token)
       return res.status(409).json({ error: 'Tu lista de correos está llena. Quita algunos y vuelve a intentarlo.' })
     }
+    const label = days < GMAIL_DAYS ? `Sincronización de Gmail (${ids.length === 1 ? '1 aviso nuevo' : `${ids.length} avisos nuevos`})` : `Avisos de pago de los últimos ${days} días`
     const stats = JSON.stringify({ ...emptyStats(ids.length), source: 'gmail' })
     const id = Number(
       pdb
         .prepare("INSERT INTO inbox_mails (user_id, resend_id, sender, subject, body, auto, bundle, created_at) VALUES (?, ?, 'Tu Gmail', ?, '', 'lote', ?, ?)")
-        .run(req.user.id, `gmail:${crypto.randomUUID()}`, `Avisos de pago de los últimos ${GMAIL_DAYS} días`, stats, nowIso()).lastInsertRowid,
+        .run(req.user.id, `gmail:${crypto.randomUUID()}`, label, stats, syncedAt).lastInsertRowid,
     )
-    res.status(202).json({ id, total: ids.length })
+    notifyUser(req.user.id, 'correo')
+    res.status(202).json({ id, total: ids.length, checked: allIds.length, up_to_date: false, gmail_sync_at: syncedAt })
     readGmail(token, id, ids, onMail)
       .then((result) => console.log(`[correo] Gmail ${id}: ${result}`))
       .catch((err) => console.error('[correo] no se pudo leer el Gmail:', err?.message || err))
   })
 
-  // La respuesta a la bienvenida: 'si' (trae sus pagos y deja la regla de reenvío) o 'no' (ahora no).
-  // Solo se guarda que respondió: lo que de verdad autoriza la lectura es que la persona reenvíe sus correos.
+  // Desconecta el Gmail de la persona: revoca la llave en Google (si la envía) y borra la marca de conexión.
+  app.post('/api/correo/gmail/desconectar', requireUser, async (req, res) => {
+    const token = String(req.body?.access_token || '')
+    if (token) await gmailRevoke(token)
+    boxOf(req.user.id)
+    pdb.prepare("UPDATE mail_boxes SET gmail_sync_at = '' WHERE user_id = ?").run(req.user.id)
+    notifyUser(req.user.id, 'correo')
+    res.json({ ok: true })
+  })
+
   app.post('/api/correo/bienvenida', requireUser, (req, res) => {
-    if (!MAIL_INBOX) return res.status(404).json({ error: 'La recepción de correos no está activa' })
+    if (!MAIL_ENABLED) return res.status(404).json({ error: 'La recepción de correos no está activa' })
     const answer = req.body?.answer === 'si' ? 'si' : 'no'
     boxOf(req.user.id)
     pdb.prepare('UPDATE mail_boxes SET welcomed_at = ?, welcome_answer = ? WHERE user_id = ?').run(nowIso(), answer, req.user.id)
+    notifyUser(req.user.id, 'correo')
     res.json({ ok: true, answer })
   })
 
-  // Dirección nueva: la anterior deja de recibir (por si llegó a manos de alguien más).
   app.post('/api/correo/direccion', requireUser, (req, res) => {
     if (!MAIL_INBOX) return res.status(404).json({ error: 'La recepción de correos no está activa' })
     const token = newToken()
     pdb
       .prepare('INSERT INTO mail_boxes (user_id, token, created_at) VALUES (?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET token = excluded.token, created_at = excluded.created_at')
       .run(req.user.id, token, nowIso())
+    notifyUser(req.user.id, 'correo')
     res.json({ address: addressOf(token) })
   })
 
@@ -655,11 +669,14 @@ export function mountCorreo(app, { requireUser, onMail }) {
     res.json({ mail: { ...publicRow(row), body: row.body, doc_name: row.doc_name } })
   })
 
-  // El PDF adjunto, solo para su dueño.
+  // El PDF adjunto, solo para su dueño y aislado con cabeceras de seguridad.
   app.get('/api/correo/:id/documento', requireUser, (req, res) => {
     const row = ownMail(req.user.id, req.params.id)
     if (!row?.doc_data) return res.status(404).end()
     res.setHeader('Cache-Control', 'private, no-store')
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('Content-Security-Policy', 'sandbox')
+    res.setHeader('Content-Disposition', `inline; filename="${safeFilename(row.doc_name)}"`)
     res.type('application/pdf').send(Buffer.from(row.doc_data.slice(row.doc_data.indexOf(',') + 1), 'base64'))
   })
 
@@ -667,15 +684,16 @@ export function mountCorreo(app, { requireUser, onMail }) {
     const row = ownMail(req.user.id, req.params.id)
     if (!row) return res.status(404).json({ error: 'Ese correo ya no está' })
     if (req.body?.finanzas === true) {
-      // entry_id: el movimiento en que quedó, para mostrarlo junto al correo.
       const entry = pdb.prepare('SELECT id FROM fin_entries WHERE id = ? AND user_id = ?').get(Number(req.body?.entry_id) || 0, req.user.id)
       pdb.prepare('UPDATE inbox_mails SET finanzas_at = ?, entry_id = COALESCE(?, entry_id) WHERE id = ?').run(nowIso(), entry?.id ?? null, row.id)
     }
+    notifyUser(req.user.id, 'correo')
     res.json({ mail: publicRow(ownMail(req.user.id, row.id)) })
   })
 
   app.delete('/api/correo/:id', requireUser, (req, res) => {
     pdb.prepare('DELETE FROM inbox_mails WHERE id = ? AND user_id = ?').run(Number(req.params.id), req.user.id)
+    notifyUser(req.user.id, 'correo')
     res.json({ ok: true })
   })
 }

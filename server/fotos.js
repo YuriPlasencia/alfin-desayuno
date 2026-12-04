@@ -1,5 +1,6 @@
 import { nowIso } from './db.js'
 import { membership, pdb } from './platform.js'
+import { notifyUser } from './realtime.js'
 
 /*
  * Fotos por ordenar: la persona toma la foto de una boleta o un pago con la cámara y la deja
@@ -64,6 +65,7 @@ export function mountFotos(app, { requireUser }) {
     const file = typeof req.body?.file === 'string' ? req.body.file.trim() : ''
     const saved = saveInboxPhoto(req.user.id, file)
     if (saved.error) return res.status(400).json({ error: saved.error })
+    notifyUser(req.user.id, 'fotos')
     res.status(201).json({ photo: publicRow(pdb.prepare('SELECT * FROM inbox_photos WHERE id = ?').get(saved.id)) })
   })
 
@@ -72,6 +74,7 @@ export function mountFotos(app, { requireUser }) {
     const row = pdb.prepare('SELECT mime, data FROM inbox_photos WHERE id = ? AND user_id = ?').get(Number(req.params.id), req.user.id)
     if (!row) return res.status(404).end()
     res.setHeader('Cache-Control', 'private, max-age=86400')
+    res.setHeader('X-Content-Type-Options', 'nosniff')
     res.type(row.mime).send(Buffer.from(row.data.slice(row.data.indexOf(',') + 1), 'base64'))
   })
 
@@ -85,11 +88,13 @@ export function mountFotos(app, { requireUser }) {
       if (!membership(req.body.event, req.user.id)) return res.status(403).json({ error: 'No perteneces a ese evento' })
       pdb.prepare('UPDATE inbox_photos SET event_slug = ?, event_at = ? WHERE id = ?').run(req.body.event, nowIso(), id)
     }
+    notifyUser(req.user.id, 'fotos')
     res.json({ photo: publicRow(pdb.prepare('SELECT * FROM inbox_photos WHERE id = ?').get(id)) })
   })
 
   app.delete('/api/fotos/:id', requireUser, (req, res) => {
     pdb.prepare('DELETE FROM inbox_photos WHERE id = ? AND user_id = ?').run(Number(req.params.id), req.user.id)
+    notifyUser(req.user.id, 'fotos')
     res.json({ ok: true })
   })
 }

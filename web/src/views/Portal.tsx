@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { platform } from '../api'
 import { Brand } from '../components/brand'
 import { COMMERCIAL_HREF, COMMERCIAL_LABEL, DataPermission } from '../components/DataPermission'
@@ -6,11 +6,13 @@ import { MailWelcome } from '../components/MailInbox'
 import { Avatar, Button, Field, Icon, Input, Modal, type IconName } from '../components/ui'
 import { daysUntil, formatLongDate } from '../lib/format'
 import { CATEGORIES, CATEGORY_IDS, EVENT_KINDS, isPersonal, readCategory, saveCategory } from '../lib/categories'
+import { useLiveTopic, useUserStream } from '../lib/realtime'
 import { takeSharedPhoto } from '../lib/shared'
-import { Calculadora } from './Calculadora'
 import { Finanzas } from './Finanzas'
-import { Landing } from './Landing'
 import type { EventCategory, EventSummary, EventType, InboxPhoto, User } from '../types'
+
+const Calculadora = lazy(() => import('./Calculadora').then((m) => ({ default: m.Calculadora })))
+const Landing = lazy(() => import('./Landing').then((m) => ({ default: m.Landing })))
 
 declare global {
   interface Window {
@@ -30,14 +32,14 @@ declare global {
           prompt: () => void
           cancel: () => void
         }
-        // El permiso para leer Gmail una vez (lib/gmail.ts).
+        // El permiso para leer Gmail (lib/gmail.ts).
         oauth2: {
           initTokenClient: (options: {
             client_id: string
             scope: string
-            callback: (response: { access_token?: string; scope?: string; error?: string }) => void
+            callback: (response: { access_token?: string; scope?: string; expires_in?: number; error?: string }) => void
             error_callback?: (error: { type: string }) => void
-          }) => { requestAccessToken: () => void }
+          }) => { requestAccessToken: (overrideConfig?: { prompt?: string }) => void }
         }
       }
     }
@@ -748,6 +750,16 @@ export function Portal() {
     void load()
   }, [])
 
+  const live = useUserStream(Boolean(state?.user))
+  const refreshMe = useCallback(() => {
+    if (!state?.user) return
+    platform
+      .me()
+      .then((me) => setState(me))
+      .catch(() => {})
+  }, [Boolean(state?.user)])
+  useLiveTopic(['eventos'], refreshMe)
+
   const logout = async () => {
     await platform.logout().catch(() => {})
     backHome()
@@ -755,18 +767,52 @@ export function Portal() {
   }
 
   const needLogin = Boolean(state && !state.user && (wantLogin || route !== 'inicio'))
+  const inEvents = route === 'eventos' || HUB.some((h) => h.id === route)
 
   // Sin sesión, la portada de bienvenida ocupa toda la pantalla, con su propio encabezado.
-  if (state && !state.user && !needLogin) return <Landing onEnter={() => setWantLogin(true)} login={<Login bare onLogged={() => void load()} />} />
+  if (state && !state.user && !needLogin) {
+    return (
+      <Suspense
+        fallback={
+          <div className="splash">
+            <Brand />
+            <span className="spinner" />
+          </div>
+        }
+      >
+        <Landing onEnter={() => setWantLogin(true)} login={<Login bare onLogged={() => void load()} />} />
+      </Suspense>
+    )
+  }
   // Para entrar, también: la foto a un lado y el cuadro al otro, con el estilo de la portada.
   if (needLogin) return <Login onLogged={() => void load()} onBack={NEXT ? undefined : backHome} error={linkError} />
 
   return (
     <div className="portal">
       <header className="portal-top">
-        <Brand subtitle="Tus finanzas al día" />
+        <a href="#/" className="brand-link">
+          <Brand subtitle="Tus finanzas al día" />
+        </a>
+        {state?.user ? (
+          <nav className="portal-nav" aria-label="Secciones de Juntay">
+            <a href="#/" className={`portal-nav-item ${route === 'inicio' ? 'is-active' : ''}`}>
+              <Icon name="wallet" size={16} />
+              <span>Finanzas</span>
+            </a>
+            <a href="#/eventos" className={`portal-nav-item ${inEvents ? 'is-active' : ''}`}>
+              <Icon name="users" size={16} />
+              <span>Eventos</span>
+              {state.events.length > 0 ? <i className="portal-nav-badge">{state.events.length}</i> : null}
+            </a>
+            <a href="#/calculadora" className={`portal-nav-item ${route === 'calculadora' ? 'is-active' : ''}`}>
+              <Icon name="target" size={16} />
+              <span>Calculadora</span>
+            </a>
+          </nav>
+        ) : null}
         {state?.user ? (
           <div className="portal-user">
+            <span className={`live-dot ${live ? 'is-live' : ''}`} title={live ? 'Sincronizado en vivo' : 'Reconectando…'} aria-label={live ? 'Sincronizado en vivo' : 'Reconectando'} />
             <Avatar member={{ name: state.user.name, color: '#1D3FBF', photo_url: state.user.picture }} size="sm" />
             <span className="portal-user-name">{state.user.name.split(' ')[0]}</span>
             <Button variant="ghost" size="sm" onClick={() => void logout()}>
@@ -824,7 +870,15 @@ export function Portal() {
                 <p className="muted">Cuentas rápidas, la cuota de un préstamo y la TIR de un proyecto.</p>
               </div>
             </div>
-            <Calculadora />
+            <Suspense
+              fallback={
+                <div className="splash-inline">
+                  <span className="spinner" />
+                </div>
+              }
+            >
+              <Calculadora />
+            </Suspense>
           </div>
         ) : (
           <EventList

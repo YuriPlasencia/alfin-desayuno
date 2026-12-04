@@ -6,6 +6,7 @@ import { Button, EmptyState, Field, Icon, IconButton, Input, Modal, Select } fro
 import { soles } from '../lib/format'
 import { compressImageFile } from '../lib/image'
 import { fileToDataUrl, readPdf } from '../lib/pdf'
+import { useLiveTopic } from '../lib/realtime'
 import { FINANZAS_EVENT, entryForFinanzas, inboxMailDocument, takeInboxMailForFinanzas, takeInboxPhotoForFinanzas } from '../lib/shared'
 import { PendingPhotosLink } from '../components/PhotoInbox'
 import type { EventSummary, FinDraft, FinEntry, FinKind, FinLine, FinState, InboxPhoto } from '../types'
@@ -85,6 +86,7 @@ export function Finanzas({ events = [], sharedPhoto = null, name = '' }: { event
   useEffect(() => {
     load()
   }, [load])
+  useLiveTopic(['finanzas'], load)
   useEffect(() => {
     const onHash = () => setTab(readTab())
     window.addEventListener('hashchange', onHash)
@@ -257,6 +259,7 @@ export function Finanzas({ events = [], sharedPhoto = null, name = '' }: { event
         ) : (
           <Movements
             kind={KIND_OF[tab]}
+            month={month}
             entries={byKind(KIND_OF[tab])}
             scanning={scanning}
             onScan={(file) => void scan(KIND_OF[tab] as 'ingreso' | 'gasto', file)}
@@ -584,6 +587,7 @@ function MonthPicker({ value, onChange }: { value: string; onChange: (month: str
 
 function Movements({
   kind,
+  month,
   entries,
   scanning,
   onScan,
@@ -596,6 +600,7 @@ function Movements({
   onRemoveOwn,
 }: {
   kind: FinKind
+  month: string
   entries: FinEntry[]
   scanning: boolean
   onScan: (file: File) => void
@@ -610,8 +615,14 @@ function Movements({
   onRemoveOwn: (key: string) => void
 }) {
   const input = useRef<HTMLInputElement>(null)
+  const [filterText, setFilterText] = useState('')
   const isIncome = kind === 'ingreso'
   const unreviewed = entries.filter((e) => !e.reviewed)
+  const filtered = useMemo(() => {
+    const q = filterText.trim().toLowerCase()
+    if (!q) return entries
+    return entries.filter((e) => `${e.merchant} ${e.brand} ${e.concept} ${e.category} ${e.account} ${e.note}`.toLowerCase().includes(q))
+  }, [entries, filterText])
   const what = (n: number) => (isIncome ? (n === 1 ? 'ingreso se anotó solo' : 'ingresos se anotaron solos') : n === 1 ? 'gasto se anotó solo' : 'gastos se anotaron solos')
   return (
     <div className="stack">
@@ -650,6 +661,11 @@ function Movements({
         <Button variant="outline" icon="plus" onClick={onAdd}>
           Agregar a mano
         </Button>
+        {entries.length > 0 ? (
+          <a className="btn btn-soft btn-sm" href={finanzas.exportCsv(month)} download>
+            <Icon name="download" size={15} /> Exportar CSV
+          </a>
+        ) : null}
         <span className="small muted">Foto, JPG, PNG, WEBP o PDF</span>
         <PendingPhotosLink />
         <input
@@ -664,16 +680,33 @@ function Movements({
           }}
         />
       </div>
+      {entries.length > 3 ? (
+        <div className="fin-filter-bar">
+          <Input
+            value={filterText}
+            onChange={(e) => setFilterText(e.target.value)}
+            placeholder={isIncome ? 'Filtrar por concepto, empleador o cuenta…' : 'Filtrar por comercio, concepto, Yape o tarjeta…'}
+            aria-label="Filtrar movimientos"
+          />
+          {filterText ? (
+            <Button variant="ghost" size="sm" onClick={() => setFilterText('')}>
+              Limpiar
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
       {entries.length === 0 ? (
         <EmptyState
           icon={isIncome ? 'download' : 'upload'}
           title={isIncome ? 'Sin ingresos este mes' : 'Sin gastos este mes'}
           hint={isIncome ? 'Sube tu boleta de pago: se llenan el neto y cada concepto.' : 'Sube la boleta del súper: cada producto queda con su rubro.'}
         />
+      ) : filtered.length === 0 ? (
+        <EmptyState icon="search" title="Sin coincidencias" hint="Prueba con otro comercio, concepto o medio de pago." />
       ) : isIncome ? (
-        <EntryTable entries={entries} isIncome onOpen={onOpen} />
+        <EntryTable entries={filtered} isIncome onOpen={onOpen} />
       ) : (
-        <ExpenseViews entries={entries} onOpen={onOpen} />
+        <ExpenseViews entries={filtered} onOpen={onOpen} />
       )}
       {ownAccounts.length ? (
         <details className="mail-help small fin-own">

@@ -22,11 +22,16 @@ export const eventPath = (path: string) => `/api/e/${eventSlug}${path}`
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers: Record<string, string> = { ...(init?.body ? { 'Content-Type': 'application/json' } : {}) }
+  const slow = /\/(?:scan|ocr|gmail)\b/.test(path)
+  const signal = init?.signal ?? (typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(slow ? 65_000 : 25_000) : undefined)
 
   let response: Response
   try {
-    response = await fetch(path, { ...init, headers: { ...headers, ...(init?.headers as Record<string, string>) } })
-  } catch {
+    response = await fetch(path, { ...init, signal, headers: { ...headers, ...(init?.headers as Record<string, string>) } })
+  } catch (err) {
+    if (err instanceof DOMException && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+      throw new ApiError('El servidor tardó demasiado en responder. Intenta de nuevo.')
+    }
     throw new ApiError('No hay conexión con el servidor')
   }
 
@@ -169,6 +174,8 @@ export const finanzas = {
   /** Lee el texto de un correo reenviado: la lectura dice si es un gasto o un ingreso. */
   scanMail: (id: number) =>
     request<{ kind: 'ingreso' | 'gasto'; doc_id: null; source: 'ocr' | 'ia' | 'manual'; warning: string; draft: FinDraft | null }>('/api/finanzas/scan-mail', json({ id })),
+  /** Enlace para descargar en CSV los movimientos de un mes (o todos si no se pasa mes). */
+  exportCsv: (month?: string) => (month ? `/api/finanzas/export.csv?mes=${encodeURIComponent(month)}` : '/api/finanzas/export.csv'),
 }
 
 /** Fotos por ordenar: se toman con la cámara y después van a las finanzas o a un evento. */
@@ -190,6 +197,10 @@ export const correo = {
     request<{
       enabled: boolean
       auto: boolean
+      ai?: boolean
+      forwarding?: boolean
+      forwarding_active?: boolean
+      last_inbound_at?: string
       address: string
       mails: InboxMail[]
       max: number
@@ -198,9 +209,16 @@ export const correo = {
       /** El cliente de Google para pedir permiso de leer Gmail ('' si no se ofrece) y cuántos días se leen. */
       gmail?: string
       gmail_days?: number
+      gmail_sync_at?: string
     }>('/api/correo'),
-  /** Lee los avisos de pago del último mes con la llave que dio Google (total: cuántos encontró). */
-  gmail: (accessToken: string) => request<{ id: number | null; total: number }>('/api/correo/gmail', json({ access_token: accessToken })),
+  /** Sincroniza los avisos de pago de Gmail con la llave que dio Google (total: cuántos nuevos encontró). */
+  gmail: (accessToken: string, days?: number) =>
+    request<{ id: number | null; total: number; checked?: number; up_to_date?: boolean; gmail_sync_at?: string }>(
+      '/api/correo/gmail',
+      json(days ? { access_token: accessToken, days } : { access_token: accessToken }),
+    ),
+  /** Desconecta el Gmail de la persona y revoca la llave si sigue activa. */
+  disconnectGmail: (accessToken?: string) => request<{ ok: boolean }>('/api/correo/gmail/desconectar', json({ access_token: accessToken || '' })),
   /** La respuesta a esa invitación. */
   welcome: (answer: 'si' | 'no') => request<{ ok: boolean }>('/api/correo/bienvenida', json({ answer })),
   get: (id: number) => request<{ mail: InboxMail & { body: string; doc_name: string } }>(`/api/correo/${id}`),

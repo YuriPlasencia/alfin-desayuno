@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
+  closeAllEventDbs,
   db,
   getBootstrap,
   getSettings,
@@ -22,6 +23,7 @@ import {
   addMemberFor,
   claimedMembers,
   clearMemberLink,
+  closePlatformDb,
   createEvent,
   eventSummary,
   countAdminEvents,
@@ -53,6 +55,7 @@ import { GMAIL_READ, mountCorreo } from './correo.js'
 import { mountFinanzas, registerMail } from './finanzas.js'
 import { mountFotos } from './fotos.js'
 import { EMAIL_VERIFY, checkLoginCode, sendLoginCode } from './mail.js'
+import { closeAllUserStreams, mountRealtime, notifyUser } from './realtime.js'
 import { mountSecreto,secretBeforeMemberDelete, secretGameExists, secretSummary } from './secreto.js'
 
 
@@ -68,8 +71,19 @@ if (legacy) {
 }
 
 const app = express()
-// Detrás del proxy de Railway (u otro), para saber si la conexión es https.
+app.disable('x-powered-by')
+// Detrás del proxy de Railway o Render, para saber si la conexión es https.
 app.set('trust proxy', 1)
+
+// Cabeceras de seguridad en todas las respuestas.
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN')
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
+  res.setHeader('Permissions-Policy', 'geolocation=(), microphone=(), payment=()')
+  if (req.secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
+  next()
+})
 
 // Dominio propio (PUBLIC_URL, p. ej. https://juntay.pe): quien entra por la dirección
 // vieja de Render pasa al dominio nuevo en la misma página. Las llamadas a la API desde
@@ -122,6 +136,28 @@ app.use(
     },
   }),
 )
+
+// Protección CSRF para escrituras con cookie de sesión: comprueba que la petición salga del mismo sitio.
+// El webhook firmado de Resend (/api/correo/entrante) no usa sesión y valida su firma Svix aparte.
+app.use('/api', (req, res, next) => {
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next()
+  if (req.path === '/correo/entrante') return next()
+  const origin = req.get('origin')
+  const host = String(req.get('host') || '').toLowerCase()
+  if (origin) {
+    try {
+      const originHost = new URL(origin).host.toLowerCase()
+      // En desarrollo Vite (:5173) reenvía a :8787 con changeOrigin o localhost.
+      const localDev = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(originHost) && /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host)
+      if (originHost !== host && !localDev) return res.status(403).json({ error: 'Origen no permitido' })
+    } catch {
+      return res.status(403).json({ error: 'Origen no válido' })
+    }
+  } else if (req.get('sec-fetch-site') === 'cross-site') {
+    return res.status(403).json({ error: 'Petición entre sitios no permitida' })
+  }
+  next()
+})
 
 // ---------- sesiones y cuentas (Juntay) ----------
 // Se entra con Google (GOOGLE_CLIENT_ID) o, si no está configurado, con el nombre.
@@ -230,12 +266,24 @@ app.get('/api/me', (req, res) => {
 
 app.post('/api/auth/google', async (req, res) => {
   if (!GOOGLE_CLIENT_ID) return res.status(400).json({ error: 'El ingreso con Google no está configurado' })
+  const rateKey = `authgoogle:${req.ip}`
+  if (tooManyAttempts(rateKey, 25)) return res.status(429).json({ error: 'Demasiados intentos. Espera unos minutos.' })
   const credential = String(req.body?.credential || '')
+  if (!credential || credential.length > 8192) {
+    failAttempt(rateKey)
+    return res.status(400).json({ error: 'Credencial no válida' })
+  }
   try {
-    const response = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`)
+    const response = await fetch('https://oauth2.googleapis.com/tokeninfo', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ id_token: credential }).toString(),
+      signal: AbortSignal.timeout(12_000),
+    })
     const info = await response.json()
     const validIssuer = info.iss === 'accounts.google.com' || info.iss === 'https://accounts.google.com'
     if (!response.ok || info.aud !== GOOGLE_CLIENT_ID || !validIssuer || Number(info.exp) * 1000 < Date.now()) {
+      failAttempt(rateKey)
       return res.status(401).json({ error: 'No se pudo verificar tu cuenta de Google' })
     }
     const userId = upsertGoogleUser({
@@ -260,10 +308,13 @@ app.post('/api/auth/name', (req, res) => {
   if (!NAME_LOGIN) return res.status(400).json({ error: 'Entra con tu cuenta de Google' })
   // Con la comprobación activa, nadie entra sin el código que llega al correo.
   if (EMAIL_VERIFY) return res.status(403).json({ error: 'Te enviaremos un código a tu correo para entrar' })
+  const rateKey = `authname:${req.ip}`
+  if (tooManyAttempts(rateKey, 12)) return res.status(429).json({ error: 'Demasiados registros seguidos. Espera unos minutos.' })
   const name = text(req.body?.name).slice(0, 60)
   const email = String(req.body?.email || '').trim().toLowerCase()
   if (!name) return res.status(400).json({ error: 'Escribe tu nombre' })
   if (email.length > 254 || !EMAIL.test(email)) return res.status(400).json({ error: 'Escribe un correo válido' })
+  failAttempt(rateKey)
   const userId = createNameUser({ name, email, newsOptIn: req.body?.news === true, commercial: req.body?.commercial === true })
   startSession(req, res, userId, 'nombre y correo')
   res.json({ user: getUser(userId) })
@@ -312,7 +363,8 @@ app.post('/api/auth/email/verify', (req, res) => {
 })
 
 app.post('/api/auth/logout', (req, res) => {
-  res.append('Set-Cookie', `${SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`)
+  const secure = req.secure ? '; Secure' : ''
+  res.append('Set-Cookie', `${SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${secure}`)
   clearOldSessionCookie(req, res)
   res.json({ ok: true })
 })
@@ -358,6 +410,7 @@ app.post('/api/events', requireUser, (req, res) => {
     category: oneOf(body.category, EVENT_CATEGORIES, ''),
     user: req.user,
   })
+  notifyUser(req.user.id, 'eventos')
   res.status(201).json({ slug })
 })
 
@@ -387,6 +440,7 @@ app.post('/api/events/:slug/join', requireUser, (req, res) => {
   }
   keys.forEach((key) => attempts.delete(key))
   joinEvent(slug, req.user)
+  notifyUser(req.user.id, 'eventos')
   res.json({ ok: true })
 })
 
@@ -1332,7 +1386,8 @@ mountSecreto(ev, { note, broadcast, text, num, dateOrNull })
 ev.get('/export', (_req, res) => {
   // El respaldo sí incluye las fotos de constancias.
   const payload = { ...getBootstrap(), budget: listBudget({ full: true }) }
-  res.setHeader('Content-Disposition', `attachment; filename="alfin-desayuno-${new Date().toISOString().slice(0, 10)}.json"`)
+  const name = currentSlug() || 'juntay-evento'
+  res.setHeader('Content-Disposition', `attachment; filename="${name}-${new Date().toISOString().slice(0, 10)}.json"`)
   res.json(payload)
 })
 
@@ -1517,13 +1572,16 @@ mountVisits(app, { sessionUser, readCookie })
 // Panel de administración: visitas, personas e historial (solo con ADMIN_KEY).
 mountAdmin(app, { tooManyAttempts, failAttempt })
 
+// Tiempo real de la cuenta personal (Mis finanzas, correos, fotos y lista de eventos).
+mountRealtime(app, { requireUser })
+
 // Finanzas personales de cada cuenta: ingresos, gastos e inversiones, con lectura de boletas.
 mountFinanzas(app, { requireUser, tooManyAttempts, failAttempt })
 
 // Fotos por ordenar: se toman con la cámara y después van a las finanzas o a un evento.
 mountFotos(app, { requireUser })
 
-// Correos por revisar: lo que cada persona reenvía a su dirección privada (banco, Yape, delivery).
+// Correos por revisar: lo que cada persona reenvía a su dirección privada (banco, Yape, delivery) o sincroniza de Gmail.
 // Al llegar, cada correo se lee y se anota solo en Mis finanzas (registerMail); la persona solo confirma.
 mountCorreo(app, { requireUser, onMail: registerMail })
 
@@ -1546,7 +1604,38 @@ app.use((err, _req, res, _next) => {
   res.status(500).json({ error: err?.message || 'Error del servidor' })
 })
 
-app.listen(PORT, HOST, () => {
+const server = app.listen(PORT, HOST, () => {
   console.log(`[juntay] API y web en http://localhost:${PORT}`)
   console.log(GOOGLE_CLIENT_ID ? '[juntay] Ingreso con Google activo' : '[juntay] Sin GOOGLE_CLIENT_ID: se entra con el nombre')
 })
+
+let shuttingDown = false
+function shutdownServer(signal) {
+  if (shuttingDown) return
+  shuttingDown = true
+  console.log(`[juntay] Recibido ${signal}, cerrando conexiones…`)
+  for (const clients of sseClients.values()) {
+    for (const res of clients) {
+      try {
+        res.end()
+      } catch {
+        /* ya cerrada */
+      }
+    }
+  }
+  sseClients.clear()
+  closeAllUserStreams()
+  server.close(() => {
+    closeAllEventDbs()
+    closePlatformDb()
+    process.exit(0)
+  })
+  setTimeout(() => {
+    closeAllEventDbs()
+    closePlatformDb()
+    process.exit(0)
+  }, 5000).unref()
+}
+
+process.on('SIGTERM', () => shutdownServer('SIGTERM'))
+process.on('SIGINT', () => shutdownServer('SIGINT'))

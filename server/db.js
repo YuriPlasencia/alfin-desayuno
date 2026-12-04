@@ -20,6 +20,7 @@ fs.mkdirSync(EVENTS_DIR, { recursive: true })
  */
 const eventScope = new AsyncLocalStorage()
 const openDbs = new Map()
+const MAX_OPEN_DBS = 40
 
 export const SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?$/
 
@@ -30,12 +31,40 @@ export function eventDbPath(slug) {
 export function openEventDb(slug) {
   if (!SLUG_PATTERN.test(slug)) throw new Error('Evento no válido')
   let conn = openDbs.get(slug)
-  if (!conn) {
-    conn = new DatabaseSync(eventDbPath(slug))
-    initSchema(conn)
+  if (conn) {
+    // Mueve al final (más reciente) para que al llenar el tope se cierre el más inactivo.
+    openDbs.delete(slug)
     openDbs.set(slug, conn)
+    return conn
   }
+  while (openDbs.size >= MAX_OPEN_DBS) {
+    const active = currentSlug()
+    const candidate = [...openDbs.keys()].find((key) => key !== active)
+    if (!candidate) break
+    const old = openDbs.get(candidate)
+    openDbs.delete(candidate)
+    try {
+      old.close()
+    } catch {
+      /* ya cerrada */
+    }
+  }
+  conn = new DatabaseSync(eventDbPath(slug))
+  initSchema(conn)
+  openDbs.set(slug, conn)
   return conn
+}
+
+export function closeAllEventDbs() {
+  for (const [slug, conn] of openDbs) {
+    openDbs.delete(slug)
+    try {
+      conn.exec('PRAGMA wal_checkpoint(PASSIVE)')
+      conn.close()
+    } catch {
+      /* ignorar al apagar */
+    }
+  }
 }
 
 export function runInEvent(slug, fn) {
@@ -61,6 +90,8 @@ export const db = new Proxy(
 function initSchema(conn) {
   conn.exec(`
     PRAGMA journal_mode = WAL;
+    PRAGMA synchronous = NORMAL;
+    PRAGMA busy_timeout = 5000;
     PRAGMA foreign_keys = ON;
 
     CREATE TABLE IF NOT EXISTS settings (

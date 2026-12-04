@@ -1,8 +1,9 @@
 import { CategoryArt, MerchantArt, type ArtKind } from '../components/CategoryArt'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { finanzas } from '../api'
 import { EmptyState, Icon, Input } from '../components/ui'
 import { soles } from '../lib/format'
+import { useLiveTopic } from '../lib/realtime'
 import type { FinEntry } from '../types'
 
 /*
@@ -260,17 +261,20 @@ export function FinanzasPanel({ month, onGo }: { month: string; onGo: (tab: 'ing
   const [query, setQuery] = useState('')
 
   const months = useMemo(() => Array.from({ length: period }, (_, i) => shift(month, i - period + 1)), [month, period])
-  useEffect(() => {
-    let alive = true
-    setEntries(null)
+  const loadRange = useCallback(() => {
     finanzas
       .range(months[0], months[months.length - 1])
-      .then((state) => alive && setEntries(state.entries))
-      .catch((err) => alive && setError(err instanceof Error ? err.message : 'No se pudo cargar'))
-    return () => {
-      alive = false
-    }
+      .then((state) => {
+        setEntries(state.entries)
+        setError(null)
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : 'No se pudo cargar'))
   }, [months])
+  useEffect(() => {
+    setEntries(null)
+    loadRange()
+  }, [loadRange])
+  useLiveTopic(['finanzas'], loadRange)
 
   const view = useMemo(() => {
     const list = entries ?? []

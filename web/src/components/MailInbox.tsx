@@ -1,12 +1,23 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { correo } from '../api'
+import { ApiError, correo } from '../api'
 import { soles } from '../lib/format'
-import { GMAIL_CANCELLED, prepareGmail } from '../lib/gmail'
+import { cachedGmailToken, clearCachedGmailToken, GMAIL_CANCELLED, prepareGmail } from '../lib/gmail'
+import { useLiveTopic } from '../lib/realtime'
 import { IMPORT_EVENT, MAIL_EVENT, goToFinanzas, openEntryInFinanzas, openMailImport, openMailInbox, sendInboxMailToFinanzas, takeMailImport, takeMailOpen } from '../lib/shared'
 import type { InboxMail, MailBundle } from '../types'
 import { Button, Icon, Modal } from './ui'
 
 const when = (iso: string) => new Date(iso).toLocaleString('es-PE', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+
+function relativeSync(iso: string): string {
+  if (!iso) return ''
+  const diffMin = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60_000))
+  if (diffMin < 1) return 'hace instantes'
+  if (diffMin < 60) return `hace ${diffMin} min`
+  const diffHours = Math.round(diffMin / 60)
+  if (diffHours < 24) return `hace ${diffHours} ${diffHours === 1 ? 'hora' : 'horas'}`
+  return when(iso)
+}
 
 /** Un texto para copiar (la dirección o un código) con su botón. */
 function CopyBox({ value, label, code = false }: { value: string; label: string; code?: boolean }) {
@@ -82,7 +93,7 @@ function ForwardGuide({ confirm }: { confirm: InboxMail['confirm'] }) {
                 <CopyBox value={confirm.code} label="Código de confirmación de Gmail" code />
               </>
             ) : (
-              <>Gmail manda un código a esta lista. Toca Actualizar, aquí abajo: cuando llegue, aparece en este paso. Pégalo en Gmail y toca «Verificar».</>
+              <>Gmail manda un código a esta lista y aparece aquí en vivo apenas llega (también puedes tocar Actualizar abajo). Pégalo en Gmail y toca «Verificar».</>
             )}
           </li>
           <li>Deja el reenvío general inhabilitado: así no llega todo tu correo, solo lo que elijas en el paso que sigue.</li>
@@ -178,14 +189,29 @@ function bundleLine(bundle: MailBundle) {
 }
 
 /**
- * «Conectar mi Gmail»: Google pide permiso para ver el correo y Juntay busca, una sola vez, los
- * avisos de pago de los últimos días. La llave que entrega Google va al servidor, que la suelta al
- * terminar; aquí no se guarda. onStarted: ya empezó la lectura (aparece en la lista como importación).
+ * «Conectar mi Gmail» / «Sincronizar Gmail»:
+ * - La primera vez pide permiso en Google y lee los últimos 31 días.
+ * - Después conserva el permiso en Google (la llave temporal solo vive en esta sesión del navegador),
+ *   de modo que «Sincronizar Gmail» trae los pagos nuevos de un toque (o en silencio si la llave sigue vigente).
  */
-function GmailConnect({ clientId, days, onStarted }: { clientId: string; days: number; onStarted: () => void }) {
-  const ask = useRef<(() => Promise<string>) | null>(null)
+function GmailConnect({
+  clientId,
+  days,
+  syncedAt = '',
+  onStarted,
+  onDisconnected,
+}: {
+  clientId: string
+  days: number
+  syncedAt?: string
+  onStarted: () => void
+  onDisconnected?: () => void
+}) {
+  const ask = useRef<((alreadyConnected?: boolean) => Promise<string>) | null>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'failed' | 'asking' | 'sending'>('loading')
   const [note, setNote] = useState<{ text: string; error: boolean } | null>(null)
+  const connected = Boolean(syncedAt)
+
   useEffect(() => {
     let alive = true
     prepareGmail(clientId)
@@ -202,20 +228,60 @@ function GmailConnect({ clientId, days, onStarted }: { clientId: string; days: n
     }
   }, [clientId])
 
-  const connect = async () => {
+  const runSync = async (customDays?: number) => {
     if (!ask.current) return
     setNote(null)
     setState('asking')
     try {
-      // La ventana de Google se abre aquí mismo, dentro del toque: después el navegador la bloquearía.
-      const token = await ask.current()
+      let token = await ask.current(connected)
       setState('sending')
-      const result = await correo.gmail(token)
-      if (result.total) onStarted()
-      else setNote({ text: `No hay avisos de pago de los últimos ${days} días en ese Gmail. Si los recibes en otro correo, reenvíalos a tu dirección de Juntay.`, error: false })
+      let result
+      try {
+        result = await correo.gmail(token, customDays)
+      } catch (err) {
+        // Si la llave en memoria venció antes de tiempo, la limpia y pide una fresca.
+        if (err instanceof ApiError && err.status === 401) {
+          clearCachedGmailToken()
+          setState('asking')
+          token = await ask.current(connected)
+          setState('sending')
+          result = await correo.gmail(token, customDays)
+        } else {
+          throw err
+        }
+      }
+      onStarted()
+      if (result.total) {
+        setNote({
+          text: `Encontramos ${result.total} ${result.total === 1 ? 'aviso nuevo' : 'avisos nuevos'} en tu Gmail. Se están anotando en tus finanzas…`,
+          error: false,
+        })
+      } else {
+        setNote({
+          text: connected
+            ? 'Tu Gmail está al día: no hay avisos de pago nuevos desde la última lectura.'
+            : `No encontramos avisos de pago de los últimos ${customDays || days} días en ese Gmail.`,
+          error: false,
+        })
+      }
     } catch (err) {
       const text = err instanceof Error ? err.message : ''
-      if (text !== GMAIL_CANCELLED) setNote({ text: text || 'No se pudo conectar tu Gmail', error: true })
+      if (text !== GMAIL_CANCELLED) setNote({ text: text || 'No se pudo sincronizar tu Gmail', error: true })
+    } finally {
+      setState('ready')
+    }
+  }
+
+  const disconnect = async () => {
+    setState('sending')
+    setNote(null)
+    const prev = clearCachedGmailToken()
+    try {
+      await correo.disconnectGmail(prev)
+      onDisconnected?.()
+      setNote({ text: 'Se desconectó tu Gmail. Lo que ya estaba anotado en tus finanzas se mantiene.', error: false })
+    } catch (err) {
+      setNote({ text: err instanceof Error ? err.message : 'No se pudo desconectar', error: true })
     } finally {
       setState('ready')
     }
@@ -223,21 +289,35 @@ function GmailConnect({ clientId, days, onStarted }: { clientId: string; days: n
 
   return (
     <>
-      <Button icon="mail" disabled={state !== 'ready'} onClick={() => void connect()}>
-        {state === 'asking' ? 'Esperando a Google…' : state === 'sending' ? 'Buscando tus avisos…' : 'Conectar mi Gmail'}
-      </Button>
+      <div className="btn-group">
+        <Button icon={connected ? 'refresh' : 'mail'} disabled={state !== 'ready'} onClick={() => void runSync()}>
+          {state === 'asking' ? 'Conectando con Google…' : state === 'sending' ? 'Sincronizando tu Gmail…' : connected ? 'Sincronizar Gmail ahora' : 'Conectar mi Gmail'}
+        </Button>
+        {connected ? (
+          <>
+            <Button variant="soft" size="sm" disabled={state !== 'ready'} onClick={() => void runSync(days)}>
+              Revisar {days} días
+            </Button>
+            <Button variant="ghost" size="sm" disabled={state !== 'ready'} onClick={() => void disconnect()}>
+              Desconectar
+            </Button>
+          </>
+        ) : null}
+      </div>
       {state === 'failed' ? (
         <p className="gate-error" role="alert">
           No se pudo cargar Google. Revisa tu conexión y vuelve a abrir esta pantalla.
         </p>
       ) : note ? (
-        <p className={note.error ? 'gate-error' : 'small'} role={note.error ? 'alert' : 'status'}>
+        <p className={note.error ? 'gate-error' : 'small fin-sync-ok'} role={note.error ? 'alert' : 'status'}>
           {note.text}
         </p>
       ) : null}
-      <p className="small muted">
-        Estamos en piloto: Google avisa que todavía no verificó a Juntay. Para seguir, toca «Configuración avanzada» y luego «Ir a juntay.pe».
-      </p>
+      {!connected ? (
+        <p className="small muted">
+          Estamos en piloto: la primera vez Google avisa que todavía no verificó a Juntay. Toca «Configuración avanzada» y luego «Ir a juntay.pe».
+        </p>
+      ) : null}
     </>
   )
 }
@@ -296,8 +376,8 @@ export function MailWelcome() {
             </li>
           </ol>
           <p className="small muted">
-            Juntay lee tu Gmail una sola vez, solo busca avisos de pago y suelta el permiso al terminar: no guarda la llave de tu correo ni el texto de los avisos. ¿Usas Outlook o
-            prefieres no dar permiso? Reenvía tú los avisos.
+            Juntay solo busca avisos de pago y nunca guarda la llave ni el texto de tus correos en su base. Puedes sincronizar tus nuevos pagos de un toque cuando quieras (o dejar una
+            regla de reenvío para que entren solos las 24 horas). ¿Usas Outlook? Reenvía tú los avisos.
           </p>
           <div className="mail-gmail">
             <GmailConnect clientId={gmail.clientId} days={gmail.days} onStarted={() => void started()} />
@@ -349,20 +429,28 @@ export function MailWelcome() {
  */
 export function MailInbox({ onImported }: { onImported?: () => void }) {
   // auto: el servidor lee y anota solo cada correo que llega.
-  const [box, setBox] = useState<{ address: string; auto: boolean; mails: InboxMail[]; gmail: string; gmailDays: number } | null>(null)
+  const [box, setBox] = useState<{
+    address: string
+    forwarding: boolean
+    forwardingActive: boolean
+    auto: boolean
+    mails: InboxMail[]
+    gmail: string
+    gmailDays: number
+    gmailSyncAt: string
+  } | null>(null)
   const [shown, setShown] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [quickSyncing, setQuickSyncing] = useState(false)
   const [guideOpen, setGuideOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
   const sectionRef = useRef<HTMLElement>(null)
+  const quickAskRef = useRef<((alreadyConnected?: boolean) => Promise<string>) | null>(null)
   const [renewing, setRenewing] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  // El correo abierto, por su id: así sigue al día mientras la lista se actualiza (una importación que se lee).
   const [openId, setOpenId] = useState<number | null>(null)
 
-  // Dijo que sí a traer sus pagos y todavía no llega ninguna importación: la guía sigue abierta cada
-  // vez que vuelve (solo al cargar la primera vez, para no reabrirla si la cierra).
   const firstLoad = useRef(true)
   const load = useCallback(() => {
     setLoading(true)
@@ -370,8 +458,17 @@ export function MailInbox({ onImported }: { onImported?: () => void }) {
       .list()
       .then((result) => {
         if (!result.enabled) return
-        setBox({ address: result.address, auto: result.auto, mails: result.mails, gmail: result.gmail || '', gmailDays: result.gmail_days || 31 })
-        if (firstLoad.current && result.auto && result.welcome_answer === 'si' && !result.mails.some((mail) => mail.bundle)) {
+        setBox({
+          address: result.address,
+          forwarding: result.forwarding ?? Boolean(result.address),
+          forwardingActive: Boolean(result.forwarding_active),
+          auto: result.auto,
+          mails: result.mails,
+          gmail: result.gmail || '',
+          gmailDays: result.gmail_days || 31,
+          gmailSyncAt: result.gmail_sync_at || '',
+        })
+        if (firstLoad.current && result.auto && result.welcome_answer === 'si' && !result.mails.some((mail) => mail.bundle) && !result.gmail_sync_at) {
           setShown(true)
           setImportOpen(true)
         }
@@ -383,6 +480,86 @@ export function MailInbox({ onImported }: { onImported?: () => void }) {
   useEffect(() => {
     void load()
   }, [load])
+
+  // Se actualiza al instante por SSE cuando llega un correo o avanza una lectura.
+  useLiveTopic(['correo'], () => void load())
+
+  // Prepara el cliente OAuth para el botón rápido de sincronizar en la cabecera y para el auto-sync silencioso.
+  useEffect(() => {
+    if (!box?.gmail) return
+    let alive = true
+    prepareGmail(box.gmail)
+      .then((reqFn) => {
+        if (alive) quickAskRef.current = reqFn
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [box?.gmail])
+
+  // Si la llave temporal sigue vigente en esta sesión y pasaron más de 2 minutos, busca pagos nuevos en silencio al abrir o volver.
+  useEffect(() => {
+    if (!box?.gmail || !box.gmailSyncAt) return
+    const autoCheck = () => {
+      if (document.visibilityState !== 'visible') return
+      const token = cachedGmailToken()
+      if (!token) return
+      const ageMs = Date.now() - Date.parse(box.gmailSyncAt || '0')
+      if (ageMs < 2 * 60_000) return
+      correo
+        .gmail(token, 3)
+        .then((res) => {
+          void load()
+          if (res.total) onImported?.()
+        })
+        .catch((err) => {
+          if (err instanceof ApiError && err.status === 401) clearCachedGmailToken()
+        })
+    }
+    autoCheck()
+    document.addEventListener('visibilitychange', autoCheck)
+    return () => document.removeEventListener('visibilitychange', autoCheck)
+  }, [box?.gmail, box?.gmailSyncAt, load, onImported])
+
+  const quickSync = async () => {
+    if (!box?.gmail) return
+    if (!quickAskRef.current) {
+      setShown(true)
+      return
+    }
+    setQuickSyncing(true)
+    setError(null)
+    try {
+      const connected = Boolean(box.gmailSyncAt)
+      let token = await quickAskRef.current(connected)
+      let res
+      try {
+        res = await correo.gmail(token)
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          clearCachedGmailToken()
+          token = await quickAskRef.current(connected)
+          res = await correo.gmail(token)
+        } else {
+          throw err
+        }
+      }
+      await load()
+      if (res.total) {
+        setShown(true)
+        onImported?.()
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : ''
+      if (msg && msg !== GMAIL_CANCELLED) {
+        setError(msg)
+        setShown(true)
+      }
+    } finally {
+      setQuickSyncing(false)
+    }
+  }
 
   // Viene de la bienvenida: se abre la guía para traer los últimos 2 meses.
   useEffect(() => {
@@ -443,7 +620,22 @@ export function MailInbox({ onImported }: { onImported?: () => void }) {
   const pending = payments.filter((mail) => !mail.finanzas_at && mail.auto !== 'sin pago' && mail.auto !== 'propia' && mail.auto !== 'lote').length
   const total = box.mails.length
   const onlyCode = Boolean(confirm) && !payments.length
-  const hint = !total ? (box.gmail ? 'Conecta tu Gmail o reenvía tus avisos' : 'Reenvía los de tu banco, Yape o delivery') : onlyCode ? 'Llegó el código de Gmail' : pending ? `${pending} por revisar` : total === 1 ? '1 correo guardado' : `${total} correos guardados`
+  const gmailStatus = box.gmailSyncAt ? `Gmail sincronizado ${relativeSync(box.gmailSyncAt)}` : ''
+  const hint = reading
+    ? 'Sincronizando pagos…'
+    : onlyCode
+      ? 'Llegó el código de Gmail'
+      : pending
+        ? `${pending} por revisar${gmailStatus ? ` · ${gmailStatus}` : ''}`
+        : gmailStatus
+          ? `${gmailStatus}${box.forwardingActive ? ' · Reenvío 24/7 activo' : ''}`
+          : !total
+            ? box.gmail
+              ? 'Conecta tu Gmail o activa el reenvío automático'
+              : 'Reenvía los de tu banco, Yape o delivery'
+            : total === 1
+              ? '1 correo guardado'
+              : `${total} correos guardados`
 
   const renew = async () => {
     setBusy(true)
@@ -461,72 +653,110 @@ export function MailInbox({ onImported }: { onImported?: () => void }) {
 
   return (
     <section className="mail-inbox" aria-label="Correos de pagos" ref={sectionRef}>
-      <button className={`shot-tile ${shown ? 'is-open' : ''}`} onClick={() => setShown((current) => !current)} aria-expanded={shown} aria-controls="correos-lista">
-        <span className="shot-tile-icon">
-          <Icon name="mail" size={22} />
-        </span>
-        <span className="shot-tile-text">
-          <strong>Correos de pagos</strong>
-          <span className="muted small">{hint}</span>
-        </span>
-        {pending ? <span className="photos-link-count">{pending}</span> : null}
-        <Icon name="chevronDown" size={17} className="shot-tile-caret" />
-      </button>
+      <div className="mail-bar-wrap">
+        <button className={`shot-tile ${shown ? 'is-open' : ''}`} onClick={() => setShown((current) => !current)} aria-expanded={shown} aria-controls="correos-lista">
+          <span className="shot-tile-icon">
+            <Icon name="mail" size={22} />
+          </span>
+          <span className="shot-tile-text">
+            <strong>Correos de pagos</strong>
+            <span className="muted small">{hint}</span>
+          </span>
+          {pending ? <span className="photos-link-count">{pending}</span> : null}
+          <Icon name="chevronDown" size={17} className="shot-tile-caret" />
+        </button>
+        {box.gmail ? (
+          <Button
+            variant={box.gmailSyncAt ? 'soft' : 'primary'}
+            size="sm"
+            icon="refresh"
+            className="mail-quick-sync"
+            disabled={quickSyncing || reading}
+            onClick={() => void quickSync()}
+          >
+            {quickSyncing || reading ? 'Sincronizando…' : box.gmailSyncAt ? 'Sincronizar Gmail' : 'Conectar Gmail'}
+          </Button>
+        ) : null}
+      </div>
       {shown ? (
         <div id="correos-lista" className="mail-panel">
           <div className="mail-how">
             {box.gmail ? (
               <div className="mail-confirm mail-gmail">
-                <p>
-                  <strong>Trae los pagos de tu último mes desde Gmail</strong>
-                </p>
+                <div className="mail-sync-head">
+                  <strong>{box.gmailSyncAt ? 'Sincronización con tu Gmail' : 'Conecta tu Gmail'}</strong>
+                  <span className={`badge ${box.gmailSyncAt ? 'tone-success' : 'tone-warning'}`}>
+                    {box.gmailSyncAt ? `Última vez: ${relativeSync(box.gmailSyncAt)}` : 'Sin conectar'}
+                  </span>
+                </div>
                 <p className="small">
-                  Das permiso en Google y Juntay busca los avisos de pago de los últimos {box.gmailDays} días, anota cada uno en tus finanzas y suelta el permiso al terminar. No
-                  guarda la llave de tu correo ni el texto de los avisos.
+                  {box.gmailSyncAt
+                    ? 'Cuando haces un pago nuevo en tu banco, Yape o Plin, toca «Sincronizar Gmail ahora» (o vuelve a abrir la app mientras tu sesión de Google está activa) para traerlo al instante. Si quieres que entre solo las 24 horas incluso con la app cerrada, activa abajo el reenvío automático.'
+                    : `Das permiso en Google y Juntay busca los avisos de pago de los últimos ${box.gmailDays} días y los anota en tus finanzas. Después puedes sincronizar tus nuevos pagos de un toque cuando quieras.`}
                 </p>
-                <GmailConnect clientId={box.gmail} days={box.gmailDays} onStarted={started} />
+                <GmailConnect
+                  clientId={box.gmail}
+                  days={box.gmailDays}
+                  syncedAt={box.gmailSyncAt}
+                  onStarted={started}
+                  onDisconnected={() => void load()}
+                />
               </div>
             ) : null}
-            <p className="small">
-              Reenvía a esta dirección el correo de un pago: el aviso de tu banco, la constancia de Yape o Plin, el recibo de un delivery.{' '}
-              {box.auto ? 'Juntay lo lee y lo anota solo en tus finanzas; tú solo confirmas que esté bien. ' : ''}Juntay solo ve lo que tú le reenvías.
-            </p>
-            <CopyBox value={box.address} label="Tu dirección de Juntay" />
+            {box.forwarding ? (
+              <>
+                <div className="mail-sync-head">
+                  <span className="small">
+                    <strong>Reenvío automático 24/7</strong> (con la app cerrada)
+                  </span>
+                  <span className={`badge ${box.forwardingActive ? 'tone-success' : 'tone-neutral'}`}>
+                    {box.forwardingActive ? 'Activo' : 'Opcional · sin regla aún'}
+                  </span>
+                </div>
+                <p className="small">
+                  Reenvía a esta dirección los avisos de tu banco, Yape, Plin o delivery.{' '}
+                  {box.auto ? 'Apenas llegan, Juntay los anota en vivo en tus finanzas sin recargar la página.' : ''}
+                </p>
+                <CopyBox value={box.address} label="Tu dirección de Juntay" />
+              </>
+            ) : null}
             {error ? (
               <p className="gate-error" role="alert">
                 {error}
               </p>
             ) : null}
-            {box.auto ? (
+            {box.auto && box.forwarding ? (
               <details className="mail-help small" open={importOpen} onToggle={(event) => setImportOpen(event.currentTarget.open)}>
                 <summary>{box.gmail ? 'Traer los últimos 2 meses reenviándolos (también desde Outlook)' : 'Traer los pagos de los últimos 2 meses'}</summary>
                 <ImportGuide address={box.address} />
               </details>
             ) : null}
-            <details className="mail-help small" open={guideOpen} onToggle={(event) => setGuideOpen(event.currentTarget.open)}>
-              <summary>Que lleguen solos, sin reenviar cada uno</summary>
-              <ForwardGuide confirm={confirm} />
-              {renewing ? (
-                <div className="mail-renew">
-                  <p>La dirección actual deja de recibir. Si creaste una regla de reenvío, tendrás que ponerle la nueva.</p>
-                  <div className="btn-group">
-                    <Button variant="danger" size="sm" disabled={busy} onClick={() => void renew()}>
-                      Sí, cambiarla
-                    </Button>
-                    <Button variant="ghost" size="sm" disabled={busy} onClick={() => setRenewing(false)}>
-                      Volver
-                    </Button>
+            {box.forwarding ? (
+              <details className="mail-help small" open={guideOpen} onToggle={(event) => setGuideOpen(event.currentTarget.open)}>
+                <summary>Configurar regla en Gmail u Outlook para que entren solos las 24 h</summary>
+                <ForwardGuide confirm={confirm} />
+                {renewing ? (
+                  <div className="mail-renew">
+                    <p>La dirección actual deja de recibir. Si creaste una regla de reenvío, tendrás que ponerle la nueva.</p>
+                    <div className="btn-group">
+                      <Button variant="danger" size="sm" disabled={busy} onClick={() => void renew()}>
+                        Sí, cambiarla
+                      </Button>
+                      <Button variant="ghost" size="sm" disabled={busy} onClick={() => setRenewing(false)}>
+                        Volver
+                      </Button>
+                    </div>
                   </div>
-                </div>
-              ) : (
-                <p>
-                  ¿Tu dirección llegó a manos de otra persona?{' '}
-                  <button className="link-btn" onClick={() => setRenewing(true)}>
-                    Cambiar dirección
-                  </button>
-                </p>
-              )}
-            </details>
+                ) : (
+                  <p>
+                    ¿Tu dirección llegó a manos de otra persona?{' '}
+                    <button className="link-btn" onClick={() => setRenewing(true)}>
+                      Cambiar dirección
+                    </button>
+                  </p>
+                )}
+              </details>
+            ) : null}
           </div>
 
           <div className="mail-list-head">
