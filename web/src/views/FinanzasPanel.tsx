@@ -1,4 +1,4 @@
-import { CategoryArt, type ArtKind } from '../components/CategoryArt'
+import { CategoryArt, MerchantArt, type ArtKind } from '../components/CategoryArt'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { finanzas } from '../api'
 import { EmptyState, Icon, Input } from '../components/ui'
@@ -57,6 +57,7 @@ export function RankBars({
   onPick,
   limit = 8,
   art,
+  shops,
 }: {
   title: string
   hint?: string
@@ -66,6 +67,8 @@ export function RankBars({
   limit?: number
   /** Si las filas son categorías o tipos de producto: cada una lleva su imagen. */
   art?: ArtKind
+  /** Si las filas son comercios: el tipo de gasto de cada uno, para sus iniciales de color. */
+  shops?: Record<string, string>
 }) {
   const [all, setAll] = useState(false)
   if (!rows.length) return null
@@ -84,8 +87,9 @@ export function RankBars({
           const tip = `${label}: ${soles(value)} (${share.toFixed(1)}% del total)`
           const body = (
             <>
-              <span className={`fin-rank-label ${art ? 'has-art' : ''}`}>
+              <span className={`fin-rank-label ${art || shops ? 'has-art' : ''}`}>
                 {art ? <CategoryArt name={label} kind={art} size={26} /> : null}
+                {shops ? <MerchantArt name={label} category={shops[label] || 'Otros'} size={28} /> : null}
                 <span>{label}</span>
               </span>
               <span className="fin-rank-track" aria-hidden="true">
@@ -288,6 +292,23 @@ export function FinanzasPanel({ month, onGo }: { month: string; onGo: (tab: 'ing
       : totals(gastos.map((e) => [e.brand, e.amount]))
     const rubroRows = totals(lines.filter((l) => (!brand || l.brand === brand) && matchQuery(l) && l.category === 'Supermercado').map((l) => [l.rubro, l.amount]))
     const categoryRows = totals(selEntries.map((e) => [e.category, e.amount]))
+    // El tipo de gasto que más pesa en cada comercio: da el color de sus iniciales.
+    const brandCategory: Record<string, string> = {}
+    const heaviest: Record<string, number> = {}
+    const byShop = new Map<string, Map<string, number>>()
+    for (const e of gastos) {
+      const sums = byShop.get(e.brand) || new Map<string, number>()
+      sums.set(e.category, (sums.get(e.category) || 0) + e.amount)
+      byShop.set(e.brand, sums)
+    }
+    for (const [shop, sums] of byShop) {
+      for (const [category, total] of sums) {
+        if (total > (heaviest[shop] ?? -1)) {
+          heaviest[shop] = total
+          brandCategory[shop] = category
+        }
+      }
+    }
     // De qué cuenta salió: solo cuando algún gasto la trae (la deja el aviso del banco o la escribe la persona).
     const accountRows = selEntries.some((e) => e.account) ? totals(selEntries.map((e) => [e.account || 'Sin indicar', e.amount])) : []
     const selectionTotal = byLine ? round(selLines.reduce((a, l) => a + l.amount, 0)) : round(selEntries.reduce((a, e) => a + e.amount, 0))
@@ -308,6 +329,7 @@ export function FinanzasPanel({ month, onGo }: { month: string; onGo: (tab: 'ing
       value: round(inversiones.reduce((a, e) => a + (e.current_value ?? e.amount), 0)),
       hasGastos: gastos.length > 0,
       brandRows,
+      brandCategory,
       accountRows,
       rubroRows,
       categoryRows,
@@ -438,6 +460,7 @@ export function FinanzasPanel({ month, onGo }: { month: string; onGo: (tab: 'ing
                 title={q || rubro ? `¿Dónde gastas más en ${q ? `«${q}»` : rubro?.toLowerCase()}?` : 'Gasto por comercio'}
                 hint="Toca un comercio para filtrar"
                 rows={view.brandRows}
+                shops={view.brandCategory}
                 active={brand}
                 onPick={toggle(brand, setBrand)}
               />

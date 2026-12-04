@@ -9,7 +9,7 @@ import { fileToDataUrl, readPdf } from '../lib/pdf'
 import { FINANZAS_EVENT, entryForFinanzas, inboxMailDocument, takeInboxMailForFinanzas, takeInboxPhotoForFinanzas } from '../lib/shared'
 import { PendingPhotosLink } from '../components/PhotoInbox'
 import type { EventSummary, FinDraft, FinEntry, FinKind, FinLine, FinState, InboxPhoto } from '../types'
-import { CategoryArt, categoryColor } from '../components/CategoryArt'
+import { CategoryArt, MerchantArt, categoryColor } from '../components/CategoryArt'
 import { FinanzasPanel, RankBars, shift } from './FinanzasPanel'
 import '../finanzas.css'
 
@@ -485,7 +485,12 @@ function FinHome({
             {recent.map((entry) => (
               <li key={entry.id}>
                 <button type="button" onClick={() => onOpen(entry)}>
-                  <CategoryArt name={entry.category} kind={entry.kind} size={40} />
+                  {/* Un gasto muestra las iniciales del comercio; lo demás, la imagen de su tipo. */}
+                  {entry.kind === 'gasto' ? (
+                    <MerchantArt name={entry.brand || entry.merchant} category={entry.category} size={40} />
+                  ) : (
+                    <CategoryArt name={entry.category} kind={entry.kind} size={40} />
+                  )}
                   <span className="fin-home-what">
                     <strong>{entry.merchant || entry.concept || entry.category}</strong>
                     <span className="small muted">
@@ -690,7 +695,8 @@ function EntryTable({ entries, isIncome, onOpen }: { entries: FinEntry[]; isInco
             return (
               <tr key={entry.id} onClick={() => onOpen(entry)} className="is-clickable">
                 <td className="nowrap">{entry.date.slice(8, 10)}/{entry.date.slice(5, 7)}</td>
-                <td>
+                <td className={isIncome ? undefined : 'fin-shop-cell'}>
+                  {isIncome ? null : <MerchantArt name={entry.brand || entry.merchant} category={entry.category} size={34} badge={false} />}
                   <strong>{title}</strong>
                   {entry.has_doc ? <Icon name="clipboard" size={13} /> : null}
                   {entry.from_mail ? <Icon name="mail" size={13} /> : null}

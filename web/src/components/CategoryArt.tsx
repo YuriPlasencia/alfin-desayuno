@@ -358,3 +358,36 @@ export function CategoryArt({ name, kind = 'gasto', size = 40, className = '' }:
     </span>
   )
 }
+
+/** Palabras que no cuentan para las iniciales de un comercio. */
+const SKIP = new Set(['de', 'del', 'la', 'las', 'el', 'los', 'y', 'e', 'en', 'sa', 'sac', 'saa', 'srl', 'eirl', 'sociedad', 'anonima', 'cerrada'])
+
+/** «Plaza Vea» → PV, «Tambo» → T, «Tanta Larcomar (cinco…)» → TL. */
+export function initialsOf(name: string): string {
+  const words = name
+    .replace(/\([^)]*\)?/g, ' ')
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((word) => word && !SKIP.has(plain(word)))
+  const picked = (words.length ? words : name.trim().split(/\s+/)).slice(0, 2)
+  return picked.map((word) => word[0]?.toUpperCase() || '').join('')
+}
+
+/**
+ * La imagen de un comercio (o de una persona, en una transferencia): sus iniciales sobre el color de
+ * su tipo de gasto y, si hay espacio, la imagen del tipo como distintivo. No se usan logos: son
+ * marcas de cada empresa; esto es propio de Juntay y sirve para cualquier comercio.
+ */
+export function MerchantArt({ name, category, kind = 'gasto', size = 40, badge = size >= 36 }: { name: string; category: string; kind?: ArtKind; size?: number; badge?: boolean }) {
+  const initials = initialsOf(name)
+  // Sin nombre de comercio se muestra la imagen del tipo.
+  if (!initials) return <CategoryArt name={category} kind={kind} size={size} />
+  const tone = artOf(category, kind).tone
+  return (
+    <span className="shop-art" style={{ width: size, height: size }} aria-hidden="true">
+      <span className="shop-art-tile" style={{ background: tone.bg, color: tone.main, fontSize: Math.round(size * (initials.length > 1 ? 0.38 : 0.46)) }}>
+        {initials}
+      </span>
+      {badge ? <CategoryArt name={category} kind={kind} size={Math.round(size * 0.46)} className="shop-art-badge" /> : null}
+    </span>
+  )
+}
