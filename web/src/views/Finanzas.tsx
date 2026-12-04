@@ -11,7 +11,7 @@ import { FINANZAS_EVENT, entryForFinanzas, inboxMailDocument, takeInboxMailForFi
 import { PendingPhotosLink } from '../components/PhotoInbox'
 import type { EventSummary, FinDraft, FinEntry, FinKind, FinLine, FinState, InboxPhoto } from '../types'
 import { CategoryArt, MerchantArt, categoryColor } from '../components/CategoryArt'
-import { FinanzasPanel, RankBars, shift } from './FinanzasPanel'
+import { DailyPulse, FinanzasPanel, GroupedDestinations, RankBars, shift } from './FinanzasPanel'
 import '../finanzas.css'
 
 // Mis finanzas es la portada de Juntay: cada pestaña tiene su dirección (#/gastos…); Inicio es #/.
@@ -253,7 +253,7 @@ export function Finanzas({ events = [], sharedPhoto = null, name = '' }: { event
             onReload={() => void load()}
           />
         ) : tab === 'panel' ? (
-          <FinanzasPanel month={month} onGo={go} />
+          <FinanzasPanel month={month} onGo={go} onOpen={openEntry} />
         ) : tab === 'inversiones' ? (
           <Investments entries={byKind('inversion')} onAdd={() => setEditing({ kind: 'inversion', entry: null, draft: null, docId: null, source: 'manual', warning: '' })} onOpen={(entry) => setEditing({ kind: 'inversion', entry, draft: null, docId: entry.doc_id, source: entry.source, warning: '' })} />
         ) : (
@@ -706,7 +706,7 @@ function Movements({
       ) : isIncome ? (
         <EntryTable entries={filtered} isIncome onOpen={onOpen} />
       ) : (
-        <ExpenseViews entries={filtered} onOpen={onOpen} />
+        <ExpenseViews month={month} entries={filtered} onOpen={onOpen} />
       )}
       {ownAccounts.length ? (
         <details className="mail-help small fin-own">
@@ -825,11 +825,43 @@ function itemsOf(entries: FinEntry[]): Item[] {
   return items
 }
 
-/** Gastos del mes: resumen por tipo de producto y dos vistas, por boleta o producto por producto. */
-function ExpenseViews({ entries, onOpen }: { entries: FinEntry[]; onOpen: (entry: FinEntry) => void }) {
-  const [view, setView] = useState<'boletas' | 'productos'>('boletas')
+/**
+ * Dashboard interactivo de Gastos del mes:
+ * - Tarjetas resumen + gráfico diario clicable + barras cruzadas por categoría y por destino.
+ * - Tres modos de exploración: Agrupado por destino (evita filas idénticas repetidas), Detalle ordenable y Productos.
+ */
+function ExpenseViews({ month, entries, onOpen }: { month: string; entries: FinEntry[]; onOpen: (entry: FinEntry) => void }) {
+  // Si hay destinos repetidos (p. ej. varias transferencias o varios Yapes), arranca en vista Agrupada.
+  const hasRepeats = useMemo(() => {
+    const seen = new Set<string>()
+    for (const e of entries) {
+      const k = e.brand || e.merchant || e.concept
+      if (seen.has(k)) return true
+      seen.add(k)
+    }
+    return false
+  }, [entries])
+  const [view, setView] = useState<'agrupado' | 'boletas' | 'productos'>(() => (hasRepeats ? 'agrupado' : 'boletas'))
+  const [detailSort, setDetailSort] = useState<'fecha' | 'monto'>('monto')
   const [tipo, setTipo] = useState<string | null>(null)
-  const items = useMemo(() => itemsOf(entries), [entries])
+  const [pickedBrand, setPickedBrand] = useState<string | null>(null)
+  const [pickedDate, setPickedDate] = useState<string | null>(null)
+
+  useEffect(() => {
+    setPickedDate(null)
+  }, [month])
+
+  const timeAndBrandFiltered = useMemo(
+    () => entries.filter((e) => (!pickedDate || e.date === pickedDate) && (!pickedBrand || e.brand === pickedBrand)),
+    [entries, pickedDate, pickedBrand],
+  )
+
+  const activeEntries = useMemo(() => {
+    if (!tipo) return timeAndBrandFiltered
+    return timeAndBrandFiltered.filter((e) => e.category === tipo || e.lines.some((l) => (l.rubro || 'Otros') === tipo))
+  }, [timeAndBrandFiltered, tipo])
+
+  const items = useMemo(() => itemsOf(timeAndBrandFiltered), [timeAndBrandFiltered])
   const groups = useMemo(() => {
     const map = new Map<string, Item[]>()
     for (const item of items) map.set(item.tipo, [...(map.get(item.tipo) || []), item])
@@ -837,36 +869,168 @@ function ExpenseViews({ entries, onOpen }: { entries: FinEntry[]; onOpen: (entry
       .map(([name, list]) => ({ name, list: [...list].sort((a, b) => b.amount - a.amount), total: sum(list.map((i) => i.amount)) }))
       .sort((a, b) => b.total - a.total)
   }, [items])
-  const total = sum(entries.map((e) => e.amount))
-  const rows = groups.filter((g) => g.total > 0).map((g) => [g.name, g.total] as [string, number])
-  // Al elegir un tipo en el resumen se ve qué productos lo forman.
-  const pick = (name: string) => {
-    const next = tipo === name ? null : name
-    setTipo(next)
-    if (next) setView('productos')
-  }
+
+  const brandSummary = useMemo(() => {
+    const base = entries.filter((e) => (!pickedDate || e.date === pickedDate) && (!tipo || e.category === tipo || e.lines.some((l) => (l.rubro || 'Otros') === tipo)))
+    const sums = new Map<string, number>()
+    const counts: Record<string, number> = {}
+    const shops: Record<string, string> = {}
+    for (const e of base) {
+      const k = e.brand || e.merchant || 'Sin destino'
+      sums.set(k, (sums.get(k) || 0) + e.amount)
+      counts[k] = (counts[k] || 0) + 1
+      if (!shops[k]) shops[k] = e.category
+    }
+    const rows = [...sums].map(([k, v]) => [k, Math.round(v * 100) / 100] as [string, number]).sort((a, b) => b[1] - a[1])
+    return { rows, counts, shops, top: rows[0] || null }
+  }, [entries, pickedDate, tipo])
+
+  const total = sum(activeEntries.map((e) => e.amount))
+  const avgTicket = activeEntries.length ? Math.round((total / activeEntries.length) * 100) / 100 : 0
+  const typeRows = groups.filter((g) => g.total > 0).map((g) => [g.name, g.total] as [string, number])
   const shown = tipo ? groups.filter((g) => g.name === tipo) : groups
+  const sortedDetail = useMemo(
+    () =>
+      [...activeEntries].sort((a, b) =>
+        detailSort === 'monto' ? b.amount - a.amount || b.date.localeCompare(a.date) : b.date.localeCompare(a.date) || b.id - a.id,
+      ),
+    [activeEntries, detailSort],
+  )
+  const hasFilters = Boolean(tipo || pickedBrand || pickedDate)
 
   return (
     <>
-      <RankBars title="En qué se fue este mes" hint="Por tipo de producto. Toca uno para ver qué compraste." rows={rows} active={tipo} onPick={pick} limit={6} art="gasto" />
+      <div className="fin-tiles">
+        <div className="fin-tile is-out">
+          <span className="fin-tile-label">
+            <Icon name="upload" size={16} /> {hasFilters ? 'Total filtrado' : 'Total del mes'}
+          </span>
+          <strong>{soles(total)}</strong>
+          <span className="small muted">
+            {activeEntries.length} {activeEntries.length === 1 ? 'operación' : 'operaciones'}
+          </span>
+        </div>
+        <div className="fin-tile">
+          <span className="fin-tile-label">
+            <Icon name="chart" size={16} /> Promedio por operación
+          </span>
+          <strong>{soles(avgTicket)}</strong>
+          <span className="small muted">{brandSummary.rows.length} {brandSummary.rows.length === 1 ? 'destino distinto' : 'destinos distintos'}</span>
+        </div>
+        {brandSummary.top ? (
+          <button
+            type="button"
+            className="fin-tile is-inv"
+            onClick={() => setPickedBrand(pickedBrand === brandSummary.top![0] ? null : brandSummary.top![0])}
+          >
+            <span className="fin-tile-label">
+              <Icon name="target" size={16} /> Mayor destino
+            </span>
+            <strong>{soles(brandSummary.top[1])}</strong>
+            <span className="small muted">
+              {brandSummary.top[0]} ({brandSummary.counts[brandSummary.top[0]] || 1} oper.)
+            </span>
+          </button>
+        ) : null}
+      </div>
+
+      {hasFilters ? (
+        <div className="fin-active" role="region" aria-label="Filtros activos">
+          <span className="small muted">Filtrando:</span>
+          {pickedDate ? (
+            <button type="button" className="chip is-selected" onClick={() => setPickedDate(null)}>
+              Día {shortDate(pickedDate)} <Icon name="x" size={13} />
+            </button>
+          ) : null}
+          {tipo ? (
+            <button type="button" className="chip is-selected" onClick={() => setTipo(null)}>
+              {tipo} <Icon name="x" size={13} />
+            </button>
+          ) : null}
+          {pickedBrand ? (
+            <button type="button" className="chip is-selected" onClick={() => setPickedBrand(null)}>
+              {pickedBrand} <Icon name="x" size={13} />
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="link-btn"
+            onClick={() => {
+              setTipo(null)
+              setPickedBrand(null)
+              setPickedDate(null)
+            }}
+          >
+            Quitar filtros
+          </button>
+        </div>
+      ) : null}
+
+      <DailyPulse
+        month={month}
+        entries={entries.filter((e) => (!pickedBrand || e.brand === pickedBrand) && (!tipo || e.category === tipo || e.lines.some((l) => (l.rubro || 'Otros') === tipo)))}
+        activeDate={pickedDate}
+        onPickDate={(d) => setPickedDate(pickedDate === d ? null : d)}
+      />
+
+      <div className="fin-panel-grid">
+        <RankBars
+          title="¿A dónde fue este mes?"
+          hint="Toca un destino o comercio para filtrar"
+          rows={brandSummary.rows}
+          counts={brandSummary.counts}
+          shops={brandSummary.shops}
+          active={pickedBrand}
+          onPick={(b) => setPickedBrand(pickedBrand === b ? null : b)}
+          limit={6}
+        />
+        <RankBars
+          title="Por categoría o rubro"
+          hint="Toca uno para filtrar"
+          rows={typeRows}
+          active={tipo}
+          onPick={(name) => setTipo(tipo === name ? null : name)}
+          limit={6}
+          art="gasto"
+          colored
+        />
+      </div>
+
       <div className="fin-view-bar">
         <div className="segmented" role="tablist" aria-label="Cómo ver los gastos">
-          <button role="tab" aria-selected={view === 'boletas'} className={view === 'boletas' ? 'is-active' : ''} onClick={() => { setView('boletas'); setTipo(null) }}>
-            Por boleta
+          <button role="tab" aria-selected={view === 'agrupado'} className={view === 'agrupado' ? 'is-active' : ''} onClick={() => setView('agrupado')}>
+            Agrupado por destino
+          </button>
+          <button role="tab" aria-selected={view === 'boletas'} className={view === 'boletas' ? 'is-active' : ''} onClick={() => setView('boletas')}>
+            Lista detallada
           </button>
           <button role="tab" aria-selected={view === 'productos'} className={view === 'productos' ? 'is-active' : ''} onClick={() => setView('productos')}>
             Por producto
           </button>
         </div>
-        {tipo ? (
-          <button type="button" className="link-btn" onClick={() => setTipo(null)}>
-            Ver todos los tipos
-          </button>
+        {view === 'boletas' && sortedDetail.length > 1 ? (
+          <div className="segmented" role="group" aria-label="Ordenar lista">
+            <button type="button" className={detailSort === 'monto' ? 'is-active' : ''} onClick={() => setDetailSort('monto')}>
+              Mayor monto
+            </button>
+            <button type="button" className={detailSort === 'fecha' ? 'is-active' : ''} onClick={() => setDetailSort('fecha')}>
+              Más recientes
+            </button>
+          </div>
         ) : null}
       </div>
-      {view === 'boletas' ? (
-        <EntryTable entries={entries} onOpen={onOpen} />
+
+      {activeEntries.length === 0 ? (
+        <EmptyState icon="search" title="Sin movimientos con estos filtros" hint="Quita alguno de los filtros activos arriba." />
+      ) : view === 'agrupado' ? (
+        <GroupedDestinations
+          entries={activeEntries}
+          onOpen={onOpen}
+          activeBrand={pickedBrand}
+          onFilterBrand={(b) => setPickedBrand(pickedBrand === b ? null : b)}
+        />
+      ) : view === 'boletas' ? (
+        <EntryTable entries={sortedDetail} onOpen={onOpen} />
       ) : (
         <div className="stack fin-groups">
           {shown.map((group) => (
@@ -878,7 +1042,7 @@ function ExpenseViews({ entries, onOpen }: { entries: FinEntry[]; onOpen: (entry
                 </h2>
                 <span className="fin-group-total">
                   <strong>{soles(group.total)}</strong>
-                  <span className="small muted">{total > 0 ? `${Math.round((group.total / total) * 100)}% del mes` : ''}</span>
+                  <span className="small muted">{total > 0 ? `${Math.round((group.total / total) * 100)}%` : ''}</span>
                 </span>
               </header>
               <table className="data-table fin-table fin-items">
@@ -899,7 +1063,7 @@ function ExpenseViews({ entries, onOpen }: { entries: FinEntry[]; onOpen: (entry
             </section>
           ))}
           <p className="fin-month-total">
-            <span>{tipo ? `Total de ${tipo.toLowerCase()}` : 'Total del mes'}</span>
+            <span>{tipo ? `Total de ${tipo.toLowerCase()}` : 'Total seleccionado'}</span>
             <strong>{soles(tipo ? shown[0]?.total || 0 : total)}</strong>
           </p>
         </div>

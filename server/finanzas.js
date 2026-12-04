@@ -177,11 +177,40 @@ export function knownBrand(text) {
   return ''
 }
 
-/** Comercio para agrupar: el nombre comercial conocido o el escrito, sin «S.A.C.» y con mayúsculas iniciales. */
-export function brandOf(merchant) {
+const CCI_BANKS = {
+  '002': 'BCP',
+  '003': 'Interbank',
+  '007': 'Citibank',
+  '009': 'Scotiabank',
+  '011': 'BBVA',
+  '018': 'Banco de la Nación',
+  '023': 'Banco Comercio',
+  '035': 'Pichincha',
+  '038': 'BanBif',
+  '043': 'Crediscotia',
+  '049': 'Mibanco',
+  '053': 'GNB',
+  '054': 'Banco Falabella',
+  '055': 'Banco Ripley',
+  '056': 'Santander',
+  '131': 'Alfin Banco',
+}
+
+/** Comercio o destino normalizado: une variantes de billeteras («Yape - BCP») y cuentas CCI («Scotiabank ···0527»). */
+export function brandOf(merchant, toAccount = '') {
   const known = knownBrand(merchant)
   if (known) return known
-  const clean = String(merchant || '')
+  const raw = String(merchant || '').replace(/\s+/g, ' ').trim()
+  if (/^(?:billetera(?:\s+digital)?\s+)?yape(?:\s*[-–·(].*)?$/i.test(raw)) return 'Yape'
+  if (/^(?:billetera(?:\s+digital)?\s+)?plin(?:\s*[-–·(].*)?$/i.test(raw)) return 'Plin'
+  const rawDigits = String(toAccount || '').replace(/\D/g, '') || (/(?:\bcuenta\b|\d{10,})/i.test(raw) ? raw.replace(/\D/g, '') : '')
+  if (rawDigits.length >= 4 && (/^cuenta\b/i.test(raw) || /\d{10,}/.test(raw))) {
+    const last4 = rawDigits.slice(-4)
+    const cciBank = rawDigits.length === 20 ? CCI_BANKS[rawDigits.slice(0, 3)] : ''
+    const namedBank = cciBank || BANK_SENDERS_SIMPLE.find(([, re]) => re.test(raw))?.[0] || ''
+    return namedBank ? `${namedBank} ···${last4}` : `Cuenta ···${last4}`
+  }
+  const clean = raw
     .replace(/\b(s\.?\s?a\.?\s?c\.?|s\.?\s?a\.?\s?a\.?|s\.?\s?r\.?\s?l\.?|e\.?\s?i\.?\s?r\.?\s?l\.?|s\.?\s?a\.?)(?=\s|$)/gi, '')
     .replace(/\s+/g, ' ')
     .trim()
@@ -190,6 +219,16 @@ export function brandOf(merchant) {
   if (/^[A-Z0-9&]{2,5}$/.test(clean)) return clean
   return clean.toLowerCase().replace(/(^|\s)\p{L}/gu, (c) => c.toUpperCase())
 }
+
+const BANK_SENDERS_SIMPLE = [
+  ['BCP', /\bbcp\b/i],
+  ['Interbank', /\binterbank\b/i],
+  ['BBVA', /\bbbva\b/i],
+  ['Scotiabank', /\bscotiabank\b/i],
+  ['Alfin Banco', /\balfin\b/i],
+  ['BanBif', /\bbanbif\b/i],
+  ['Pichincha', /\bpichincha\b/i],
+]
 
 const SUPERMARKETS = ['plaza vea', 'tottus', 'metro', 'wong', 'makro', 'mass', 'tambo', 'oxxo', 'vivanda', 'franco', 'precio uno', 'supermercado', 'minimarket', 'market', 'bodega']
 const RESTAURANTS = ['restaurant', 'pollos', 'polleria', 'chifa', 'cafeteria', 'starbucks', 'kfc', 'bembos', 'pizza', 'burger', 'rappi', 'pedidosya', 'cevicheria', 'parrilla']
@@ -679,15 +718,27 @@ export function mountFinanzas(app, { requireUser, tooManyAttempts, failAttempt }
     // brand: el comercio normalizado, para agrupar «Plaza Vea San Miguel» y «PLAZA VEA» juntos.
     // reviewed: falso mientras la persona no confirma un movimiento que se anotó solo; from_mail: tiene el aviso de su banco.
     // can_own: es una transferencia de la que se sabe a dónde fue; se puede marcar «fue a una cuenta mía».
-    const entries = rows.map(({ mail_id, reviewed, to_account, ...r }) => ({
-      ...r,
-      can_own: r.kind === 'gasto' && Boolean(destKey({ ...r, to_account })),
-      brand: brandOf(r.merchant),
-      has_doc: Boolean(r.doc_id),
-      reviewed: Boolean(reviewed),
-      from_mail: Boolean(mail_id),
-      lines: lines.get(r.id) || [],
-    }))
+    const rawBrands = rows.map((r) => brandOf(r.merchant, r.to_account))
+    // Si una cuenta aparece con su banco por CCI («Scotiabank ···0527») y en otro aviso como «Cuenta ···0527», se unen bajo el banco.
+    const bankByLast4 = new Map()
+    for (const b of rawBrands) {
+      const m = /^(.+)\s···(\d{4})$/.exec(b)
+      if (m && m[1] !== 'Cuenta') bankByLast4.set(m[2], b)
+    }
+    const entries = rows.map(({ mail_id, reviewed, to_account, ...r }, idx) => {
+      const initialBrand = rawBrands[idx]
+      const genericMatch = /^Cuenta\s···(\d{4})$/.exec(initialBrand)
+      const brand = genericMatch ? bankByLast4.get(genericMatch[1]) || initialBrand : initialBrand
+      return {
+        ...r,
+        can_own: r.kind === 'gasto' && Boolean(destKey({ ...r, to_account })),
+        brand,
+        has_doc: Boolean(r.doc_id),
+        reviewed: Boolean(reviewed),
+        from_mail: Boolean(mail_id),
+        lines: lines.get(r.id) || [],
+      }
+    })
     // Lo anotado solo que falta confirmar, por mes: puede haber en un mes que no es el que se mira.
     const unreviewed = pdb
       .prepare('SELECT substr(date, 1, 7) AS month, kind, COUNT(*) AS count FROM fin_entries WHERE user_id = ? AND reviewed = 0 GROUP BY month, kind ORDER BY month DESC')
