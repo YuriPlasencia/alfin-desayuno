@@ -31,8 +31,8 @@ const MAX_MAILS = 60 // por persona, para que la lista no crezca sin fin
 const MAX_AUTO_DAY = 60 // correos que se leen solos por persona en un día; el resto espera en la lista
 // Lotes: varios avisos reenviados juntos como adjuntos (la importación de los últimos 2 meses) o traídos de Gmail.
 const MAX_RAW_BYTES = 30_000_000 // un reenvío de Gmail llega hasta 25 MB
-const MAX_BUNDLE = 300 // avisos que se toman de un lote
-const MAX_BUNDLE_DAY = 400 // avisos de lotes que se leen por persona en un día
+const MAX_BUNDLE = 400 // avisos que se toman de un lote
+const MAX_BUNDLE_DAY = 500 // avisos de lotes que se leen por persona en un día
 const BUNDLE_DAYS = 70 // solo los últimos 2 meses (con margen): lo más antiguo no se lee
 const BUNDLE_WORKERS = 3 // lecturas a la vez
 const GMAIL_WORKERS = 4 // avisos de Gmail que se bajan a la vez
@@ -594,10 +594,9 @@ export function mountCorreo(app, { requireUser, onMail }) {
     if (!(await gmailTokenOk(token))) return res.status(401).json({ error: 'El permiso de Google venció o no es válido. Vuelve a conectar tu Gmail.' })
 
     boxOf(req.user.id)
-    const box = pdb.prepare('SELECT gmail_sync_at FROM mail_boxes WHERE user_id = ?').get(req.user.id)
-    // Si ya había sincronizado antes y no pide un rango explícito, busca los últimos 7 días; la primera vez, 31 días.
-    const defaultDays = box?.gmail_sync_at ? 7 : GMAIL_DAYS
-    const days = Math.max(1, Math.min(62, Math.round(Number(req.body?.days) || defaultDays)))
+    // Si no se indica un rango explícito (botón «Sincronizar Gmail»), revisa los 2 meses completos (GMAIL_DAYS):
+    // los ya leídos se saltan en milisegundos por mail_seen, y así también recupera recibos de semanas anteriores.
+    const days = Math.max(1, Math.min(62, Math.round(Number(req.body?.days) || GMAIL_DAYS)))
 
     let allIds
     try {

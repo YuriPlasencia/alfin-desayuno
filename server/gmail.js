@@ -19,19 +19,21 @@ const OAUTH_URL = String(process.env.GOOGLE_OAUTH_URL || 'https://oauth2.googlea
 /** El cliente de Google para leer Gmail ('' si no está configurado: la app no ofrece conectarlo). */
 export const GMAIL_CLIENT_ID = CLIENT_ID
 const SCOPE = 'https://www.googleapis.com/auth/gmail.readonly'
-/** Cuántos días hacia atrás se buscan avisos en la lectura completa. */
-export const GMAIL_DAYS = 31
+/** Cuántos días hacia atrás se buscan avisos en la lectura completa (2 meses completos). */
+export const GMAIL_DAYS = 62
 const MAX_RAW_BYTES = 5_000_000 // un aviso de pago pesa poco; uno más grande no se baja completo
 const TIMEOUT_MS = 20_000
 
-// Incluye bancos peruanos, billeteras (Yape/Plin), pasarelas y recibos digitales.
-// No excluye -in:sent ni -category:promotions porque ocultan pruebas propias y recibos de apps (Rappi, Uber, Culqi, Niubiz).
+// Incluye bancos peruanos, billeteras (Yape/Plin), movilidad/delivery (Uber, Cabify, DiDi, Rappi, PedidosYa),
+// pasarelas (Izipay, Niubiz, Culqi, Mercado Pago) y comprobantes/recibos digitales.
 const PAYMENT_TERMS = [
   'yape',
   'yapeaste',
   'plin',
   'consumo',
   'transferencia',
+  'recibo',
+  'receipt',
   '"constancia de pago"',
   '"constancia de operación"',
   '"constancia de transferencia"',
@@ -39,6 +41,7 @@ const PAYMENT_TERMS = [
   '"notificación de operación"',
   '"pago realizado"',
   '"pago exitoso"',
+  '"pago confirmado"',
   '"operación realizada"',
   '"operación exitosa"',
   '"compra aprobada"',
@@ -48,8 +51,20 @@ const PAYMENT_TERMS = [
   '"boleta de venta"',
   '"boleta electrónica"',
   '"factura electrónica"',
+  '"confirmación de compra"',
+  '"confirmación de pedido"',
+  '"resumen de tu pedido"',
   '"enviaste un"',
   '"recibiste un"',
+  '(from:uber.com (viaje OR pedido OR recibo OR total OR trip OR order OR receipt))',
+  '"viaje con Uber"',
+  '"con Uber Eats"',
+  'from:cabify.com',
+  'from:rappi.com',
+  'from:pedidosya.com',
+  'culqi',
+  'niubiz',
+  'izipay',
 ].join(' OR ')
 
 export function buildGmailQuery(days = GMAIL_DAYS) {

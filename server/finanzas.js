@@ -164,8 +164,10 @@ const BRANDS = [
   { brand: 'Bembos', words: ['bembos'] },
   { brand: 'Rappi', words: ['rappi'] },
   { brand: 'PedidosYa', words: ['pedidosya', 'pedidos ya'] },
+  { brand: 'Uber Eats', words: ['uber eats', 'ubereats'] },
   { brand: 'Uber', words: ['uber'] },
   { brand: 'Cabify', words: ['cabify'] },
+  { brand: 'DiDi', words: [' didi ', 'didiglobal'] },
 ]
 
 /** Nombre comercial de un texto (boleta completa o lo que escribió la persona). '' si no se reconoce. */
@@ -231,7 +233,7 @@ const BANK_SENDERS_SIMPLE = [
 ]
 
 const SUPERMARKETS = ['plaza vea', 'tottus', 'metro', 'wong', 'makro', 'mass', 'tambo', 'oxxo', 'vivanda', 'franco', 'precio uno', 'supermercado', 'minimarket', 'market', 'bodega']
-const RESTAURANTS = ['restaurant', 'pollos', 'polleria', 'chifa', 'cafeteria', 'starbucks', 'kfc', 'bembos', 'pizza', 'burger', 'rappi', 'pedidosya', 'cevicheria', 'parrilla']
+const RESTAURANTS = ['restaurant', 'pollos', 'polleria', 'chifa', 'cafeteria', 'starbucks', 'kfc', 'bembos', 'pizza', 'burger', 'rappi', 'pedidosya', 'uber eats', 'cevicheria', 'parrilla']
 const PHARMACIES = ['inkafarma', 'mifarma', 'botica', 'farmacia', 'clinica']
 const TRANSPORT = ['grifo', 'primax', 'repsol', 'petroperu', 'pecsa', 'uber', 'cabify', 'didi', 'peaje']
 
@@ -247,14 +249,23 @@ const toNumber = (raw) => {
   return Number.isFinite(value) ? Math.round(value * 100) / 100 : 0
 }
 
+const SPANISH_MONTHS = { ene: 1, feb: 2, mar: 3, abr: 4, may: 5, jun: 6, jul: 7, ago: 8, set: 9, sep: 9, oct: 10, nov: 11, dic: 12 }
+
 function findDate(text) {
   const m = /(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})/.exec(text)
-  if (!m) return ''
-  const year = m[3].length === 2 ? `20${m[3]}` : m[3]
-  const month = Number(m[2])
-  const day = Number(m[1])
-  if (!month || month > 12 || !day || day > 31) return ''
-  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+  if (m) {
+    const year = m[3].length === 2 ? `20${m[3]}` : m[3]
+    const month = Number(m[2])
+    const day = Number(m[1])
+    if (month && month <= 12 && day && day <= 31) return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+  }
+  const dm = /\b([0-3]?\d)\s*(?:de\s*)?(ene|feb|mar|abr|may|jun|jul|ago|set|sep|oct|nov|dic)[a-záéíóú.]*\s*(?:de\s*|del?\s*)?(20\d{2})\b/i.exec(text)
+  if (dm) {
+    const month = SPANISH_MONTHS[dm[2].toLowerCase().slice(0, 3)]
+    const day = Number(dm[1])
+    if (month && day && day <= 31) return `${dm[3]}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+  }
+  return ''
 }
 
 function firstLines(lines) {
@@ -407,11 +418,12 @@ function readMailWithClaude(text) {
   })
 }
 
+const MAIL_TOTAL_MONEY = /\btotal(?:\s+a\s+pagar|\s+pagado)?\s*[:\-]?\s*(?:S\/\.?|PEN)\s*(\d{1,6}(?:[.,]\d{3})*(?:[.,]\d{1,2})?)/i
 const MAIL_MONEY = /(?:S\/\.?|PEN)\s*(\d{1,6}(?:[.,]\d{3})*(?:[.,]\d{1,2})?)/i
 const NON_PAYMENT_MAIL = /\b(?:c[oó]digo de verificaci[oó]n|c[oó]digo de seguridad|clave din[aá]mica|token digital|inicio de sesi[oó]n|nuevo dispositivo|estado de cuenta|cambio de clave|recuperar contrase[ñn]a|forwarding-noreply)\b/i
 const OWN_TRANSFER_MAIL = /\b(?:entre tus cuentas|entre cuentas propias|a tu propia cuenta|cuenta propia)\b/i
 const INCOME_MAIL = /\b(?:recibiste un yape|te yapearon|yape recibido|recibiste un plin|recibiste dinero|abono en tu cuenta|abono recibido|transferencia recibida|dep[oó]sito recibido|te transfirieron)\b/i
-const PAYMENT_SIGNAL = /\b(?:yapeaste|yape|plin|consumo|compra|constancia|transferencia|transferiste|operaci[oó]n|pago realizado|pago exitoso|cargo|abono|recibiste|enviaste|boleta|comprobante)\b/i
+const PAYMENT_SIGNAL = /\b(?:yapeaste|yape|plin|consumo|compra|constancia|transferencia|transferiste|operaci[oó]n|pago realizado|pago exitoso|pago confirmado|cargo|abono|recibiste|enviaste|boleta|factura|comprobante|recibo|receipt|tu viaje|tu pedido|trip with uber|uber|cabify|rappi|pedidosya)\b/i
 const BANK_SENDERS = [
   ['Yape', /\byape\b/i],
   ['Plin', /\bplin\b/i],
@@ -428,6 +440,15 @@ function detectMailAccount(fullText, sender) {
   if (/\byape(aste|aron)?\b/i.test(fullText) || /\byape\b/i.test(sender)) return 'Yape'
   if (/\bplin\b/i.test(fullText) || /\bplin\b/i.test(sender)) return 'Plin'
   const bank = BANK_SENDERS.find(([, re]) => re.test(sender) || re.test(fullText))?.[0] || ''
+  const network = !bank
+    ? /\bvisa\b/i.test(fullText)
+      ? 'Visa'
+      : /\bmastercard\b/i.test(fullText)
+        ? 'Mastercard'
+        : /\bamex|american express\b/i.test(fullText)
+          ? 'Amex'
+          : ''
+    : ''
   const kind = /\btarjeta de cr[eé]dito|cr[eé]dito\b/i.test(fullText)
     ? 'Crédito'
     : /\btarjeta de d[eé]bito|d[eé]bito\b/i.test(fullText)
@@ -438,7 +459,7 @@ function detectMailAccount(fullText, sender) {
           ? 'Cuenta'
           : ''
   const last4 = /(?:[*•·xX]{2,}\s*|\bterminada en\s+|\bcuenta\s+[*•·xX-\s]*)(\d{4})\b/.exec(fullText)?.[1] || ''
-  return [bank, kind, last4 ? `···${last4}` : ''].filter(Boolean).join(' ').trim()
+  return [bank || network, kind, last4 ? `···${last4}` : ''].filter(Boolean).join(' ').trim()
 }
 
 function detectMailParty(body) {
@@ -457,10 +478,10 @@ export function parseMailText(mail) {
   if (NON_PAYMENT_MAIL.test(text) || OWN_TRANSFER_MAIL.test(text) || !PAYMENT_SIGNAL.test(text)) {
     return { kind: 'ninguno', merchant: '', to_account: '', date: '', concept: '', category: 'Otros', amount: 0, account: '', lines: [] }
   }
-  const money = MAIL_MONEY.exec(text)
+  const money = MAIL_TOTAL_MONEY.exec(text) || MAIL_MONEY.exec(text)
   const amount = money ? toNumber(money[1]) : 0
   const kind = INCOME_MAIL.test(text) ? 'ingreso' : 'gasto'
-  const merchant = knownBrand(text) || detectMailParty(body)
+  const merchant = knownBrand(`${mail.sender || ''}\n${text}`) || detectMailParty(body)
   const account = detectMailAccount(text, String(mail.sender || ''))
   const destDigits = /(?:cuenta destino|destino|celular)\s*[:\-]?\s*([*•·xX\d\s-]{4,24})/i.exec(body)?.[1]?.replace(/\D/g, '') || ''
   const toPerson = kind === 'gasto' && !knownBrand(text) && /\b(?:yapeaste|yape|plin|transferencia|transferiste|enviaste)\b/.test(plainText(text))

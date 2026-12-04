@@ -121,9 +121,9 @@ function ForwardGuide({ confirm }: { confirm: InboxMail['confirm'] }) {
   )
 }
 
-// Lo que se busca en Gmail para encontrar los avisos de pagos de los últimos 2 meses.
+// Lo que se busca en Gmail para encontrar los avisos de pagos y recibos de los últimos 2 meses.
 const GMAIL_SEARCH =
-  'newer_than:2m -category:promotions (yape OR plin OR consumo OR "constancia de pago" OR "pago realizado" OR "pago exitoso" OR transferencia OR "operación realizada" OR "operación exitosa")'
+  'newer_than:2m -in:drafts -in:chats -in:trash -in:spam (yape OR plin OR consumo OR transferencia OR recibo OR receipt OR "constancia de pago" OR "constancia de operación" OR "aviso de operación" OR "pago realizado" OR "pago exitoso" OR "boleta electrónica" OR "comprobante de pago" OR "viaje con Uber" OR from:uber.com OR from:cabify.com OR from:rappi.com OR from:pedidosya.com)'
 
 /**
  * Cómo traer de una vez los avisos de los últimos 2 meses: se buscan en el correo, se seleccionan
