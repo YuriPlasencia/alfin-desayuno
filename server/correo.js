@@ -3,9 +3,10 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import PostalMime from 'postal-mime'
 import { AI_ENABLED } from './ai.js'
+import { budgetOf, planList } from './usage.js'
 import { nowIso } from './db.js'
 import { saveInboxPhoto } from './fotos.js'
-import { GMAIL_CLIENT_ID, GMAIL_DAYS, buildAppsQuery, gmailCatalogAndPaymentIds, gmailNoticeIds, gmailRaw, gmailRevoke, gmailTokenOk } from './gmail.js'
+import { GMAIL_CLIENT_ID, GMAIL_DAYS, gmailCatalogAndPaymentIds, gmailRaw, gmailRevoke, gmailTokenOk } from './gmail.js'
 import { pdb } from './platform.js'
 import { notifyUser } from './realtime.js'
 
@@ -497,6 +498,7 @@ async function annotate(id, onMail) {
     created_at: row.mail_date || row.created_at,
   })
   if (!state) return 'sin lectura'
+  if (state === 'tope') return 'sin saldo del plan: espera a la persona'
   const inFinanzas = state === 'anotado' || state === 'unido'
   pdb
     .prepare('UPDATE inbox_mails SET auto = ?, entry_id = ?, finanzas_at = CASE WHEN ? THEN ? ELSE finanzas_at END WHERE id = ?')
@@ -508,7 +510,8 @@ async function annotate(id, onMail) {
 }
 
 // own: transferencias a una cuenta que la persona marcó como suya (no son gastos y no se anotan).
-const emptyStats = (total) => ({ total, done: 0, added: 0, merged: 0, none: 0, own: 0, failed: 0, repeated: 0, old: 0, over: 0, finished: false, updated_at: nowIso() })
+// capped: avisos que no se leyeron porque se acabó el consumo del mes del plan (plan y cap dicen cuál).
+const emptyStats = (total) => ({ total, done: 0, added: 0, merged: 0, none: 0, own: 0, failed: 0, repeated: 0, old: 0, over: 0, capped: 0, finished: false, updated_at: nowIso() })
 
 /**
  * Lee uno por uno los avisos de un lote y anota cada pago en Mis finanzas.
@@ -570,6 +573,8 @@ async function processBundle(id, items, onMail) {
       usedAi: false,
     }))
     if (usedAi) quota -= 1
+    // Se acabó el consumo del mes: no queda como visto, para leerlo al mejorar el plan o al mes siguiente.
+    if (state === 'tope') return void (stats.capped += 1)
     if (state === 'anotado') stats.added += 1
     else if (state === 'unido') stats.merged += 1
     else if (state === 'sin pago') stats.none += 1
@@ -593,11 +598,16 @@ async function processBundle(id, items, onMail) {
   } finally {
     stats.done = stats.total
     stats.finished = true
+    if (stats.capped) {
+      const budget = budgetOf(user.id)
+      stats.plan = budget.label
+      stats.cap = budget.cap
+    }
     pdb.prepare('UPDATE inbox_mails SET finanzas_at = ? WHERE id = ?').run(nowIso(), id)
     save(true)
     if (stats.added || stats.merged) notifyUser(user.id, 'finanzas')
   }
-  return `lote: ${stats.added} anotados, ${stats.merged} unidos, ${stats.none} sin pago, ${stats.repeated} repetidos, ${stats.old} antiguos, ${stats.failed} fallidos, ${stats.over} sobre el tope`
+  return `lote: ${stats.added} anotados, ${stats.merged} unidos, ${stats.none} sin pago, ${stats.repeated} repetidos, ${stats.old} antiguos, ${stats.failed} fallidos, ${stats.over} sobre el tope, ${stats.capped} sin saldo del plan`
 }
 
 // ---------- lectura del Gmail con permiso ----------
@@ -743,11 +753,13 @@ export function mountCorreo(app, { requireUser, onMail }) {
       gmail,
       gmail_days: GMAIL_DAYS,
       gmail_sync_at: box?.gmail_sync_at || '',
-      apps_rescanned: Boolean(box?.catalog_v4_at),
+      apps_rescanned: true,
+      plan: budgetOf(req.user.id),
+      plans: planList(),
     })
   })
 
-  // Sincroniza el Gmail de la persona (inicial de 62 días o incremental) usando el catálogo de comercios y bancos del Perú.
+  // Sincroniza el Gmail de la persona: busca avisos de pago de los últimos 7 días y lee solo los que no vio antes.
   app.post('/api/correo/gmail', requireUser, async (req, res) => {
     if (!GMAIL_READ || !onMail) return res.status(404).json({ error: 'La lectura de Gmail no está activa' })
     const token = String(req.body?.access_token || '')
@@ -759,49 +771,28 @@ export function mountCorreo(app, { requireUser, onMail }) {
     if (!(await gmailTokenOk(token))) return res.status(401).json({ error: 'El permiso de Google venció o no es válido. Vuelve a conectar tu Gmail.' })
 
     boxOf(req.user.id)
-    const box = pdb.prepare('SELECT catalog_v4_at FROM mail_boxes WHERE user_id = ?').get(req.user.id)
-    const needRecovery = !box?.catalog_v4_at || req.body?.force === true
-    const days = Math.max(1, Math.min(62, Math.round(Number(req.body?.days) || GMAIL_DAYS)))
+    const days = Math.max(1, Math.min(GMAIL_DAYS, Math.round(Number(req.body?.days) || GMAIL_DAYS)))
 
     let combined
-    let appIds = []
     try {
-      const [catalogIds, extraApps] = await Promise.all([
-        gmailCatalogAndPaymentIds(token, MAX_BUNDLE, needRecovery ? GMAIL_DAYS : days),
-        needRecovery ? gmailNoticeIds(token, 250, GMAIL_DAYS, buildAppsQuery(GMAIL_DAYS)) : Promise.resolve([]),
-      ])
-      appIds = extraApps
-      combined = [...new Set([...appIds, ...catalogIds])]
+      combined = await gmailCatalogAndPaymentIds(token, MAX_BUNDLE, days)
     } catch (err) {
       console.error('[correo] no se pudo buscar en Gmail:', err?.message || err)
       return res.status(502).json({ error: 'No se pudo leer tu Gmail. Vuelve a intentarlo en un momento.' })
     }
 
-    const seenStmt = pdb.prepare('SELECT result FROM mail_seen WHERE user_id = ? AND message_key = ?')
-    const bypassSet = new Set()
-    const ids = combined.filter((gid) => {
-      const seen = seenStmt.get(req.user.id, `g:${gid}`)
-      if (!seen) return true
-      if (needRecovery && !['anotado', 'unido', 'propia'].includes(seen.result)) {
-        bypassSet.add(gid)
-        return true
-      }
-      return false
-    })
+    // Lo ya visto no se vuelve a leer nunca: releerlo era lo que más consumía.
+    const seenStmt = pdb.prepare('SELECT 1 FROM mail_seen WHERE user_id = ? AND message_key = ?')
+    const ids = combined.filter((gid) => !seenStmt.get(req.user.id, `g:${gid}`))
     const syncedAt = nowIso()
     pdb.prepare('UPDATE mail_boxes SET gmail_sync_at = ? WHERE user_id = ?').run(syncedAt, req.user.id)
     notifyUser(req.user.id, 'correo')
 
-    if (!ids.length) {
-      if (needRecovery) {
-        pdb.prepare('UPDATE mail_boxes SET catalog_v4_at = ?, catalog_v3_at = ?, catalog_v2_at = ?, apps_rescanned_at = ? WHERE user_id = ?').run(syncedAt, syncedAt, syncedAt, syncedAt, req.user.id)
-      }
-      return res.json({ id: null, total: 0, checked: combined.length, up_to_date: true, gmail_sync_at: syncedAt })
-    }
+    if (!ids.length) return res.json({ id: null, total: 0, checked: combined.length, up_to_date: true, gmail_sync_at: syncedAt })
     if (!makeRoom(req.user.id)) {
       return res.status(409).json({ error: 'Tu lista de correos está llena. Quita algunos y vuelve a intentarlo.' })
     }
-    const label = days < GMAIL_DAYS && !needRecovery ? `Sincronización de Gmail (${ids.length === 1 ? '1 aviso nuevo' : `${ids.length} avisos nuevos`})` : `Avisos de pago de los últimos ${GMAIL_DAYS} días`
+    const label = `Sincronización de Gmail (${ids.length === 1 ? '1 aviso nuevo' : `${ids.length} avisos nuevos`})`
     const stats = JSON.stringify({ ...emptyStats(ids.length), source: 'gmail' })
     const id = Number(
       pdb
@@ -810,19 +801,8 @@ export function mountCorreo(app, { requireUser, onMail }) {
     )
     notifyUser(req.user.id, 'correo')
     res.status(202).json({ id, total: ids.length, checked: combined.length, up_to_date: false, gmail_sync_at: syncedAt })
-    const userId = req.user.id
-    readGmail(token, id, ids, onMail, bypassSet)
-      .then((result) => {
-        console.log(`[correo] Gmail ${id}: ${result}`)
-        if (needRecovery) {
-          const finishedBundle = bundleState(pdb.prepare('SELECT bundle FROM inbox_mails WHERE id = ?').get(id)?.bundle)
-          if (finishedBundle && !finishedBundle.over && !finishedBundle.failed) {
-            const doneAt = nowIso()
-            pdb.prepare('UPDATE mail_boxes SET catalog_v4_at = ?, catalog_v3_at = ?, catalog_v2_at = ?, apps_rescanned_at = ? WHERE user_id = ?').run(doneAt, doneAt, doneAt, doneAt, userId)
-            notifyUser(userId, 'correo')
-          }
-        }
-      })
+    readGmail(token, id, ids, onMail)
+      .then((result) => console.log(`[correo] Gmail ${id}: ${result}`))
       .catch((err) => console.error('[correo] no se pudo leer el Gmail:', err?.message || err))
   })
 

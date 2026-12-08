@@ -14,6 +14,37 @@ import { pdb } from './platform.js'
 /** Lecturas con Claude que cada persona tiene gratis, en total (no por mes). */
 export const FREE_READS = 500
 
+/**
+ * Planes: cuánto cuesta cada uno al mes y cuánto puede consumir en lecturas con IA (dólares por mes).
+ * Al llegar al tope se dejan de leer correos con IA hasta el mes siguiente o hasta mejorar el plan;
+ * los avisos que entiende el lector local (sin IA) se siguen anotando.
+ */
+export const PLANS = {
+  gratis: { label: 'Gratis', price: 0, cap: 0.2 },
+  basico: { label: 'Básico', price: 1, cap: 1 },
+  pro: { label: 'Pro', price: 7, cap: 7 },
+  ultra: { label: 'Ultra', price: 20, cap: 25 },
+}
+export const planList = () => Object.entries(PLANS).map(([id, plan]) => ({ id, ...plan }))
+
+/** Inicio del mes en curso (hora del Perú), en ISO. */
+const monthStart = () => `${new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 7)}-01T05:00:00.000Z`
+
+/** El plan de una persona y cuánto lleva consumido este mes: { plan, label, price, cap, spent, left }. */
+export function budgetOf(userId) {
+  const id = pdb.prepare('SELECT plan FROM users WHERE id = ?').get(userId)?.plan
+  const plan = PLANS[id] ? id : 'gratis'
+  const spent = pdb.prepare('SELECT COALESCE(SUM(cost_usd), 0) AS c FROM ai_reads WHERE user_id = ? AND at >= ?').get(userId, monthStart()).c
+  const { label, price, cap } = PLANS[plan]
+  return { plan, label, price, cap, spent, left: Math.max(0, cap - spent) }
+}
+
+/** Cambia el plan de una persona (desde /admin, mientras no haya cobro). false si el plan o la persona no existen. */
+export function setPlan(userId, plan) {
+  if (!PLANS[plan]) return false
+  return pdb.prepare('UPDATE users SET plan = ? WHERE id = ?').run(plan, userId).changes > 0
+}
+
 pdb.exec(`
   CREATE TABLE IF NOT EXISTS ai_reads (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -128,16 +159,20 @@ export function usageSummary(days) {
             COALESCE(SUM(CASE WHEN r.at >= ? THEN 1 ELSE 0 END), 0) recent,
             COALESCE(SUM(r.input_tokens + r.output_tokens), 0) tokens,
             COALESCE(SUM(r.cost_usd), 0) cost,
+            COALESCE(SUM(CASE WHEN r.at >= ? THEN r.cost_usd ELSE 0 END), 0) month_cost,
+            COALESCE(MAX(u.plan), 'gratis') plan,
             MAX(r.at) last
        FROM ai_reads r LEFT JOIN users u ON u.id = r.user_id
       GROUP BY COALESCE(r.user_id, -r.id)
       ORDER BY reads DESC, ia DESC LIMIT 200`,
     since,
-  ).map((u) => ({ ...u, left: Math.max(0, FREE_READS - u.ia), over: Math.max(0, u.ia - FREE_READS) }))
+    monthStart(),
+  ).map((u) => ({ ...u, plan: PLANS[u.plan] ? u.plan : 'gratis', cap: (PLANS[u.plan] || PLANS.gratis).cap, left: Math.max(0, FREE_READS - u.ia), over: Math.max(0, u.ia - FREE_READS) }))
 
   return {
     enabled: AI_ENABLED,
     free: FREE_READS,
+    plans: planList(),
     totals,
     lifetime,
     claudeErrors,

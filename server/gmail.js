@@ -17,8 +17,8 @@ const OAUTH_URL = String(process.env.GOOGLE_OAUTH_URL || 'https://oauth2.googlea
 /** El cliente de Google para leer Gmail ('' si no está configurado: la app no ofrece conectarlo). */
 export const GMAIL_CLIENT_ID = CLIENT_ID
 const SCOPE = 'https://www.googleapis.com/auth/gmail.readonly'
-/** Cuántos días hacia atrás se buscan avisos en la lectura completa (2 meses completos). */
-export const GMAIL_DAYS = 62
+/** Cuántos días hacia atrás se buscan avisos en cada sincronización: solo la última semana. */
+export const GMAIL_DAYS = 7
 const MAX_RAW_BYTES = 5_000_000 // un aviso de pago pesa poco; uno más grande no se baja completo
 const TIMEOUT_MS = 20_000
 

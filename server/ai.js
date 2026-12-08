@@ -10,6 +10,8 @@
 export const AI_ENABLED = Boolean(String(process.env.ANTHROPIC_API_KEY || '').trim())
 
 const MODEL = 'claude-opus-5-5'
+// Los correos son texto corto y repetitivo: se leen con un modelo mucho más barato (MAIL_MODEL lo cambia).
+export const MAIL_MODEL = String(process.env.MAIL_MODEL || '').trim() || 'claude-haiku-5-5'
 // Pasado este tiempo se abandona la lectura y sigue el OCR: nadie espera minutos por una boleta.
 const TIMEOUT_MS = 40_000
 // Tras varias fallas seguidas se deja de intentar un rato, para no hacer esperar a cada persona
@@ -68,8 +70,9 @@ function usageOf(response, started) {
  * - text: en vez de un archivo, el texto a leer (un correo reenviado).
  * - instructions: qué es el documento y qué devolver en cada campo.
  * - schema: función que recibe `z` (zod) y devuelve el esquema de la respuesta.
+ * - model: el modelo que lee (por defecto, el de fotos y PDF).
  */
-export async function readWithClaude({ mime, base64, text, instructions, schema, maxTokens = 16000 }) {
+export async function readWithClaude({ mime, base64, text, instructions, schema, maxTokens = 16000, model = MODEL }) {
   if (!aiAvailable()) return { data: null, usage: null }
   const started = Date.now()
   try {
@@ -86,11 +89,10 @@ export async function readWithClaude({ mime, base64, text, instructions, schema,
           ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: base64 } }
           : { type: 'image', source: { type: 'base64', media_type: mime, data: base64 } }
     const response = await client.beta.messages.parse({
-      model: MODEL,
+      model,
       max_tokens: maxTokens,
-      // Si el modelo rechaza la lectura, la API reintenta sola con otro modelo.
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
+      // Si el modelo rechaza la lectura, la API reintenta sola con otro modelo (Haiku no tiene ese reintento).
+      ...(model.startsWith('claude-haiku') ? {} : { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }),
       output_config: { effort: 'low', format: betaZodOutputFormat(schema(z)) },
       messages: [{ role: 'user', content: [source, { type: 'text', text: instructions }] }],
     })
@@ -104,6 +106,6 @@ export async function readWithClaude({ mime, base64, text, instructions, schema,
     return { data: response.parsed_output, usage }
   } catch (err) {
     recordFailure(err)
-    return { data: null, usage: { model: MODEL, input: 0, output: 0, cost: 0, ms: Date.now() - started, error: err?.status ? `error ${err.status}` : 'sin conexión' } }
+    return { data: null, usage: { model, input: 0, output: 0, cost: 0, ms: Date.now() - started, error: err?.status ? `error ${err.status}` : 'sin conexión' } }
   }
 }

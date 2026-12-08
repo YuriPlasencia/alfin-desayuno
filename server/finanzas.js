@@ -1,12 +1,12 @@
 import { nowIso } from './db.js'
 import { pdb } from './platform.js'
-import { AI_ENABLED, readWithClaude } from './ai.js'
+import { AI_ENABLED, MAIL_MODEL, aiAvailable, readWithClaude } from './ai.js'
 import { mailFor } from './correo.js'
 import { onInboxPhotoAdded } from './fotos.js'
 import { recognizeText } from './ocr.js'
 import { PERU_MERCHANTS } from './peru-catalog.js'
 import { notifyUser } from './realtime.js'
-import { recordRead } from './usage.js'
+import { budgetOf, recordRead } from './usage.js'
 
 /*
  * Finanzas personales: ingresos, gastos e inversiones de cada cuenta (no de un evento).
@@ -526,6 +526,7 @@ function readMailWithClaude(text) {
         lines: z.array(z.object({ description: z.string(), quantity: z.number(), amount: z.number() })),
       }),
     maxTokens: 4000,
+    model: MAIL_MODEL,
   })
 }
 
@@ -1509,6 +1510,8 @@ export async function registerMail(user, mail) {
   let usedAi = false
 
   if (!read) {
+    // Tope del plan: sin saldo del mes no se lee con IA. El correo queda sin marcar para leerlo después.
+    if (aiAvailable() && budgetOf(user.id).left <= 0) return { state: 'tope', entryId: null, usedAi: false }
     usedAi = true
     const { data: aiRead, usage } = await readMailWithClaude(mailText(mail))
     read = aiRead
@@ -1818,7 +1821,8 @@ export function mountFinanzas(app, { requireUser, tooManyAttempts, failAttempt }
     if (!mail) return res.status(404).json({ error: 'Ese correo ya no está' })
     if (mail.body.trim().length < 10) return res.json({ kind: 'gasto', doc_id: null, source: 'manual', warning: 'Ese correo no trae texto para leer. Anota el movimiento a mano.', draft: null })
 
-    const { data: read, usage } = await readMailWithClaude(mailText(mail))
+    // Sin saldo del mes en su plan, lee el lector local (sin IA).
+    const { data: read, usage } = budgetOf(req.user.id).left > 0 ? await readMailWithClaude(mailText(mail)) : { data: null, usage: null }
     const done = (payload) => {
       recordRead({ user: req.user, kind: 'correo', source: payload.draft ? payload.source : 'sin lectura', usage })
       res.json({ doc_id: null, ...payload })

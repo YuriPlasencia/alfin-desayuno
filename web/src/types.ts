@@ -419,11 +419,23 @@ export interface MailBundle {
   repeated: number
   old: number
   over: number
+  /** No se leyeron: se acabó el consumo de IA del mes en el plan de la persona (plan y cap dicen cuál, en dólares). */
+  capped?: number
+  plan?: string
+  cap?: number
   finished: boolean
   /** Se quedó a medias (el servidor se reinició): reenviarlo sigue donde se quedó. */
   stalled: boolean
   /** 'gmail': no llegó reenviado, se leyó del Gmail de la persona con su permiso. */
   source?: 'gmail'
+}
+
+/** Un plan de lectura con IA: lo que cuesta al mes y lo que deja consumir (dólares). */
+export interface MailPlan {
+  id: string
+  label: string
+  price: number
+  cap: number
 }
 
 export interface InboxMail {

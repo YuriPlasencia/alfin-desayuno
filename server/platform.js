@@ -81,6 +81,8 @@ for (const [column, definition] of [
   ['email_verified', 'INTEGER NOT NULL DEFAULT 0'],
   // Permiso de uso comercial de los datos: cuándo se dio (vacío: no se dio o se retiró).
   ['commercial_at', 'TEXT'],
+  // Plan de lectura con IA (ver PLANS en usage.js): fija el tope de consumo del mes.
+  ['plan', "TEXT NOT NULL DEFAULT 'gratis'"],
 ]) {
   if (!pdb.prepare('PRAGMA table_info(users)').all().some((col) => col.name === column)) {
     pdb.exec(`ALTER TABLE users ADD COLUMN ${column} ${definition};`)

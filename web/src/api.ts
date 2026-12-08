@@ -1,4 +1,4 @@
-import type { Bootstrap, EventCategory, EventSummary, EventType, FinDraft, FinEntry, FinKind, FinState, InboxMail, InboxPhoto, TaskOption, PresenceStats, ScrapedQuote, SecretState, User } from './types'
+import type { Bootstrap, EventCategory, EventSummary, EventType, FinDraft, FinEntry, FinKind, FinState, InboxMail, InboxPhoto, MailPlan, TaskOption, PresenceStats, ScrapedQuote, SecretState, User } from './types'
 
 /** Por qué el servidor no deja pasar: falta iniciar sesión, unirse al evento o el evento no existe. */
 export type GateReason = 'login' | 'join' | 'no-event'
@@ -211,6 +211,9 @@ export const correo = {
       gmail_days?: number
       gmail_sync_at?: string
       apps_rescanned?: boolean
+      /** El plan de la persona y lo que lleva consumido en lecturas con IA este mes (dólares). */
+      plan?: { plan: string; label: string; price: number; cap: number; spent: number; left: number }
+      plans?: MailPlan[]
     }>('/api/correo'),
   /** Sincroniza los avisos de pago de Gmail con la llave que dio Google (total: cuántos nuevos encontró). */
   gmail: (accessToken: string, days?: number, force = false) =>

@@ -118,8 +118,8 @@
   const dateTime = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '')
   const dateOnly = (iso) => (iso ? new Date(iso).toLocaleDateString('es-PE', { day: '2-digit', month: 'short', year: 'numeric' }) : '')
 
-  async function call(path) {
-    const r = await fetch(path, { headers: { 'x-admin-key': key } })
+  async function call(path, body) {
+    const r = await fetch(path, body ? { method: 'POST', headers: { 'x-admin-key': key, 'content-type': 'application/json' }, body: JSON.stringify(body) } : { headers: { 'x-admin-key': key } })
     if (r.status === 401) throw Object.assign(new Error('Clave incorrecta.'), { auth: true })
     if (r.status === 429) throw Object.assign(new Error('Demasiados intentos. Espera unos minutos.'), { auth: true })
     if (!r.ok) throw new Error('Error ' + r.status)
@@ -227,6 +227,7 @@
     const cols = [
       ['name', 'Nombre'], ['email', 'Correo'], ['source', 'Llegó desde', 'hide-sm'], ['first', 'Primera vez'],
       ['last_activity', 'Última actividad', 'hide-sm'], ['events', 'Eventos', 'num'], ['actions', 'Acciones', 'num hide-sm'], ['news', 'Novedades', 'hide-sm'],
+      ['plan', 'Plan'], ['month_cost', 'IA este mes', 'num'],
     ]
     const head = el('tr', {}, cols.map(([c, label, cls]) => el('th', {
       class: cls || '', 'aria-sort': sort.col === c ? (sort.dir > 0 ? 'ascending' : 'descending') : false,
@@ -237,9 +238,30 @@
           el('td', {}, p.name || '—'), el('td', {}, p.email || el('span', { class: 'muted' }, 'sin correo')),
           el('td', { class: 'hide-sm' }, p.source || el('span', { class: 'muted' }, 'antes del registro')),
           el('td', { class: 'nowrap' }, dateOnly(p.first)), el('td', { class: 'nowrap hide-sm' }, dateTime(p.last_activity)),
-          el('td', { class: 'num' }, fmt(p.events)), el('td', { class: 'num hide-sm' }, fmt(p.actions)), el('td', { class: 'hide-sm' }, p.news)))
+          el('td', { class: 'num' }, fmt(p.events)), el('td', { class: 'num hide-sm' }, fmt(p.actions)), el('td', { class: 'hide-sm' }, p.news),
+          el('td', {}, planSelect(p)),
+          el('td', { class: 'num' }, p.month_cost >= p.cap ? el('span', { class: 'pill over' }, usd(p.month_cost) + ' de ' + usd(p.cap)) : usd(p.month_cost) + ' de ' + usd(p.cap))))
       : [el('tr', {}, el('td', { colspan: cols.length, class: 'empty' }, 'Nadie coincide con la búsqueda.'))]
     return el('div', { class: 'scroll' }, el('table', {}, el('thead', {}, head), el('tbody', {}, body)), el('p', { class: 'muted small', style: 'margin-top:8px' }, fmt(rows.length) + ' de ' + fmt(data.people.length) + ' personas'))
+  }
+  // El plan de cada persona se cambia aquí mientras no haya cobro: fija su tope de consumo de IA del mes.
+  function planSelect(p) {
+    const plans = (data.ai && data.ai.plans) || []
+    const select = el('select', { 'aria-label': 'Plan de ' + (p.name || p.email || 'la persona'), onchange: async () => {
+      const prev = p.plan
+      select.disabled = true
+      try {
+        await call('/api/admin/plan', { user_id: p.id, plan: select.value })
+        p.plan = select.value
+        p.cap = (plans.find((x) => x.id === p.plan) || {}).cap || p.cap
+        renderPeople()
+      } catch (err) {
+        select.value = prev
+        select.disabled = false
+        alert('No se pudo cambiar el plan: ' + err.message)
+      }
+    } }, plans.map((x) => el('option', { value: x.id, selected: x.id === p.plan ? '' : false }, x.label + ' · US$ ' + x.cap)))
+    return select
   }
   let peopleBox = null
   function renderPeople() { if (peopleBox) peopleBox.replaceChildren(peopleTable()) }
@@ -288,7 +310,7 @@
           el('p', { class: 'muted small' }, 'Llamadas a Claude que fallaron o no sirvieron; esas lecturas las hizo el OCR.'),
           a.claudeErrors.length ? rank(a.claudeErrors, 'label', 'n') : el('p', { class: 'empty' }, 'Sin fallas en el periodo.'))),
       el('h2', {}, 'Fotos leídas por persona'),
-      el('p', { class: 'muted small' }, 'Fotos y PDF leídos de cada persona desde el inicio: constancias y cotizaciones de sus eventos, y boletas de Mis finanzas. Las primeras ' + fmt(a.free) + ' lecturas con Claude son gratis; hoy no se cobra ni se corta al pasarlas.'),
+      el('p', { class: 'muted small' }, 'Fotos y PDF leídos de cada persona desde el inicio: constancias y cotizaciones de sus eventos, y boletas de Mis finanzas. El tope de consumo de cada mes lo fija el plan de la persona (se cambia en la tabla Personas); al llegar al tope ya no se leen sus correos con IA.'),
       table)
   }
 

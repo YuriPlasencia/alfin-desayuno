@@ -4,7 +4,7 @@ import { soles } from '../lib/format'
 import { cachedGmailToken, clearCachedGmailToken, GMAIL_CANCELLED, prepareGmail } from '../lib/gmail'
 import { useLiveTopic } from '../lib/realtime'
 import { IMPORT_EVENT, MAIL_EVENT, goToFinanzas, openEntryInFinanzas, openMailImport, openMailInbox, sendInboxMailToFinanzas, takeMailImport, takeMailOpen } from '../lib/shared'
-import type { InboxMail, MailBundle } from '../types'
+import type { InboxMail, MailBundle, MailPlan } from '../types'
 import { Button, Icon, Modal } from './ui'
 
 const when = (iso: string) => new Date(iso).toLocaleString('es-PE', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
@@ -185,12 +185,35 @@ function bundleLine(bundle: MailBundle) {
   const read = bundle.added + bundle.merged
   if (bundle.stalled) return `Se interrumpió en ${bundle.done} de ${bundle.total}. ${bundle.source === 'gmail' ? 'Conecta tu Gmail otra vez' : 'Reenvíalo'} y sigue donde se quedó.`
   if (!bundle.finished) return `Leyendo ${bundle.done} de ${bundle.total}…`
+  if (bundle.capped) return `Llegaste al tope de tu plan: ${read} ${read === 1 ? 'pago anotado' : 'pagos anotados'}, ${bundle.capped} ${bundle.capped === 1 ? 'aviso quedó' : 'avisos quedaron'} sin leer`
   return read ? `${read} ${read === 1 ? 'pago anotado' : 'pagos anotados'} de ${bundle.total} ${bundle.total === 1 ? 'correo' : 'correos'}` : `Sin pagos nuevos en ${bundle.total} correos`
+}
+
+const usd = (n: number) => `US$ ${n.toFixed(2)}`
+
+/** Los planes de lectura con IA. Todavía no se pagan desde la app: se piden por correo. */
+function PlansModal({ plans, current, onClose }: { plans: MailPlan[]; current: string; onClose: () => void }) {
+  return (
+    <Modal open onClose={onClose} title="Planes de Juntay" description="Cuánto puede leer Juntay de tus correos cada mes">
+      <ul className="mail-bundle small">
+        {plans.map((plan) => (
+          <li key={plan.id}>
+            <strong>{plan.label}</strong> · {plan.price ? `${usd(plan.price)} al mes` : 'sin costo'} · hasta {usd(plan.cap)} de lectura al mes
+            {plan.id === current ? ' (tu plan)' : ''}
+          </li>
+        ))}
+      </ul>
+      <p className="small muted">
+        Los avisos de bancos, Yape y Plin que Juntay reconoce solo no consumen tu plan. Pronto podrás pagar tu plan desde aquí; por ahora escríbenos a{' '}
+        <a href="mailto:yuplasencia@gmail.com">yuplasencia@gmail.com</a> y lo activamos.
+      </p>
+    </Modal>
+  )
 }
 
 /**
  * «Conectar mi Gmail» / «Sincronizar Gmail»:
- * - La primera vez pide permiso en Google y lee los últimos 31 días.
+ * - La primera vez pide permiso en Google y lee los últimos 7 días.
  * - Después conserva el permiso en Google (la llave temporal solo vive en esta sesión del navegador),
  *   de modo que «Sincronizar Gmail» trae los pagos nuevos de un toque (o en silencio si la llave sigue vigente).
  */
@@ -338,7 +361,7 @@ export function MailWelcome() {
       .list()
       .then((result) => {
         if (!alive || !result.enabled || !result.welcome) return
-        if (result.gmail) setGmail({ clientId: result.gmail, days: result.gmail_days || 31 })
+        if (result.gmail) setGmail({ clientId: result.gmail, days: result.gmail_days || 7 })
         setOpen(true)
       })
       .catch(() => {})
@@ -368,7 +391,7 @@ export function MailWelcome() {
         <div className="mail-welcome">
           <ol className="steps-list mail-steps">
             <li>
-              <strong>Tu último mes, con un toque.</strong> Das permiso en Google y Juntay busca en tu Gmail los avisos de pago de los últimos {gmail.days} días y anota cada uno
+              <strong>Tu última semana, con un toque.</strong> Das permiso en Google y Juntay busca en tu Gmail los avisos de pago de los últimos {gmail.days} días y anota cada uno
               en tus finanzas.
             </li>
             <li>
@@ -439,7 +462,10 @@ export function MailInbox({ onImported }: { onImported?: () => void }) {
     gmailDays: number
     gmailSyncAt: string
     appsRescanned: boolean
+    plan: { plan: string; label: string; cap: number; spent: number } | null
+    plans: MailPlan[]
   } | null>(null)
+  const [plansOpen, setPlansOpen] = useState(false)
   const [shown, setShown] = useState(false)
   const [loading, setLoading] = useState(false)
   const [quickSyncing, setQuickSyncing] = useState(false)
@@ -466,9 +492,11 @@ export function MailInbox({ onImported }: { onImported?: () => void }) {
           auto: result.auto,
           mails: result.mails,
           gmail: result.gmail || '',
-          gmailDays: result.gmail_days || 62,
+          gmailDays: result.gmail_days || 7,
           gmailSyncAt: result.gmail_sync_at || '',
           appsRescanned: Boolean(result.apps_rescanned),
+          plan: result.plan || null,
+          plans: result.plans || [],
         })
         if (firstLoad.current && result.auto && result.welcome_answer === 'si' && !result.mails.some((mail) => mail.bundle) && !result.gmail_sync_at) {
           setShown(true)
@@ -720,6 +748,15 @@ export function MailInbox({ onImported }: { onImported?: () => void }) {
                   onStarted={started}
                   onDisconnected={() => void load()}
                 />
+                {box.plan ? (
+                  <p className="small">
+                    Plan {box.plan.label}: usaste {usd(Math.min(box.plan.spent, box.plan.cap))} de {usd(box.plan.cap)} de lectura este mes.{' '}
+                    {box.plan.spent >= box.plan.cap ? 'Llegaste al tope: los avisos que necesitan lectura con IA esperan al próximo mes o a un plan mayor. ' : ''}
+                    <button type="button" className="link-btn" onClick={() => setPlansOpen(true)}>
+                      Ver planes
+                    </button>
+                  </p>
+                ) : null}
               </div>
             ) : null}
             {box.forwarding ? (
@@ -844,18 +881,20 @@ export function MailInbox({ onImported }: { onImported?: () => void }) {
         <MailActions
           mail={open}
           onClose={() => setOpenId(null)}
+          onUpgrade={box.plans.length ? () => setPlansOpen(true) : undefined}
           onRemoved={() => {
             setBox((current) => (current ? { ...current, mails: current.mails.filter((mail) => mail.id !== open.id) } : current))
             setOpenId(null)
           }}
         />
       ) : null}
+      {plansOpen ? <PlansModal plans={box.plans} current={box.plan?.plan || 'gratis'} onClose={() => setPlansOpen(false)} /> : null}
     </section>
   )
 }
 
 /** Qué pasó con cada correo de una importación. */
-function BundleSummary({ bundle }: { bundle: MailBundle }) {
+function BundleSummary({ bundle, onUpgrade }: { bundle: MailBundle; onUpgrade?: () => void }) {
   // Cómo intentarlo otra vez: reenviando el lote o conectando el Gmail de nuevo.
   const gmail = bundle.source === 'gmail'
   // [cuántos, si es uno, si son varios]
@@ -865,6 +904,7 @@ function BundleSummary({ bundle }: { bundle: MailBundle }) {
     [bundle.none, 'no era un pago', 'no eran un pago'],
     [bundle.own || 0, 'fue a una cuenta tuya: no es un gasto', 'fueron a cuentas tuyas: no son gastos'],
     [bundle.repeated, 'ya se había leído antes', 'ya se habían leído antes'],
+    [bundle.capped || 0, 'quedó sin leer por el tope de tu plan', 'quedaron sin leer por el tope de tu plan'],
     [bundle.old, 'es de hace más de 2 meses: no se leyó', 'son de hace más de 2 meses: no se leyeron'],
     [bundle.over, `pasó el tope de lectura: ${gmail ? 'conecta tu Gmail mañana' : 'reenvíalo mañana'}`, `pasaron el tope de lectura: ${gmail ? 'conecta tu Gmail mañana' : 'reenvíalos mañana'}`],
     [
@@ -892,12 +932,23 @@ function BundleSummary({ bundle }: { bundle: MailBundle }) {
             </li>
           ))}
       </ul>
+      {bundle.capped ? (
+        <p className="small">
+          Llegaste al tope de lectura de este mes{bundle.plan ? ` de tu plan ${bundle.plan}` : ''}
+          {bundle.cap ? ` (${usd(bundle.cap)})` : ''}. Mejora tu plan y vuelve a sincronizar para leer lo que falta de los últimos 7 días, o espera al próximo mes.{' '}
+          {onUpgrade ? (
+            <button type="button" className="link-btn" onClick={onUpgrade}>
+              Ver planes
+            </button>
+          ) : null}
+        </p>
+      ) : null}
       <p className="small muted">Juntay no guarda el texto de estos correos: solo los movimientos que anotó.</p>
     </div>
   )
 }
 
-function MailActions({ mail, onClose, onRemoved }: { mail: InboxMail; onClose: () => void; onRemoved: () => void }) {
+function MailActions({ mail, onClose, onRemoved, onUpgrade }: { mail: InboxMail; onClose: () => void; onRemoved: () => void; onUpgrade?: () => void }) {
   const [body, setBody] = useState<string | null>(null)
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -975,7 +1026,7 @@ function MailActions({ mail, onClose, onRemoved }: { mail: InboxMail; onClose: (
           </div>
         ) : null}
         {bundle ? (
-          <BundleSummary bundle={bundle} />
+          <BundleSummary bundle={bundle} onUpgrade={onUpgrade} />
         ) : /* El correo se muestra como texto, nunca como HTML: es contenido que viene de fuera. */
         body === null && !error ? (
           <div className="splash-inline">

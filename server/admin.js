@@ -2,7 +2,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import { db, runInEvent } from './db.js'
 import { historySince, pdb } from './platform.js'
-import { readRows, usageSummary } from './usage.js'
+import { budgetOf, readRows, setPlan, usageSummary } from './usage.js'
 import { activeSummary, eventsSummary, loginSummary, retention } from './insights.js'
 import { firstSourceByUser, visitRows, visitsSummary } from './visits.js'
 
@@ -111,8 +111,13 @@ export function buildPeople() {
   return users.map((u) => {
     const mine = memberships.filter((m) => m.user_id === u.id)
     const stats = byUser.get(u.id) || { count: 0, last: '' }
+    const budget = budgetOf(u.id)
     return {
       id: u.id,
+      // Plan de lectura con IA y lo consumido este mes (dólares).
+      plan: budget.plan,
+      month_cost: budget.spent,
+      cap: budget.cap,
       name: u.name,
       email: u.email,
       news: u.news_opt_in ? 'sí' : 'no',
@@ -199,6 +204,11 @@ export function mountAdmin(app, { tooManyAttempts, failAttempt }) {
   app.get('/api/admin/historial.csv', guard, (_req, res) => res.type('text/csv; charset=utf-8').send(historyCsv()))
   app.get('/api/admin/visitas.csv', guard, (_req, res) => res.type('text/csv; charset=utf-8').send(visitsCsv()))
   app.get('/api/admin/lecturas.csv', guard, (_req, res) => res.type('text/csv; charset=utf-8').send(readsCsv()))
+  // Cambia el plan de una persona (mientras no haya cobro, los planes se asignan aquí).
+  app.post('/api/admin/plan', guard, (req, res) => {
+    if (!setPlan(Number(req.body?.user_id), String(req.body?.plan || ''))) return res.status(400).json({ error: 'Plan o persona no válidos' })
+    res.json({ ok: true })
+  })
   // Todo lo que muestra el panel, en una sola llamada.
   app.get('/api/admin/resumen', guard, (req, res) => {
     const days = [7, 30, 90, 365].includes(Number(req.query.dias)) ? Number(req.query.dias) : 30
