@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import { db, runInEvent } from './db.js'
 import { historySince, pdb } from './platform.js'
 import { budgetOf, readRows, setPlan, usageSummary } from './usage.js'
+import { paymentRows } from './pagos.js'
 import { activeSummary, eventsSummary, loginSummary, retention } from './insights.js'
 import { firstSourceByUser, visitRows, visitsSummary } from './visits.js'
 
@@ -116,6 +117,7 @@ export function buildPeople() {
       id: u.id,
       // Plan de lectura con IA y lo consumido este mes (dólares).
       plan: budget.plan,
+      plan_until: budget.until,
       month_cost: budget.spent,
       cap: budget.cap,
       name: u.name,
@@ -219,6 +221,7 @@ export function mountAdmin(app, { tooManyAttempts, failAttempt }) {
       people: buildPeople(),
       recent,
       ai: usageSummary(days),
+      payments: paymentRows(50),
       login: loginSummary(days),
       active: activeSummary(days),
       retention: retention(8),

@@ -239,7 +239,7 @@
           el('td', { class: 'hide-sm' }, p.source || el('span', { class: 'muted' }, 'antes del registro')),
           el('td', { class: 'nowrap' }, dateOnly(p.first)), el('td', { class: 'nowrap hide-sm' }, dateTime(p.last_activity)),
           el('td', { class: 'num' }, fmt(p.events)), el('td', { class: 'num hide-sm' }, fmt(p.actions)), el('td', { class: 'hide-sm' }, p.news),
-          el('td', {}, planSelect(p)),
+          el('td', {}, planSelect(p), p.plan_until ? el('div', { class: 'muted small' }, 'hasta ' + dateOnly(p.plan_until)) : null),
           el('td', { class: 'num' }, p.month_cost >= p.cap ? el('span', { class: 'pill over' }, usd(p.month_cost) + ' de ' + usd(p.cap)) : usd(p.month_cost) + ' de ' + usd(p.cap))))
       : [el('tr', {}, el('td', { colspan: cols.length, class: 'empty' }, 'Nadie coincide con la búsqueda.'))]
     return el('div', { class: 'scroll' }, el('table', {}, el('thead', {}, head), el('tbody', {}, body)), el('p', { class: 'muted small', style: 'margin-top:8px' }, fmt(rows.length) + ' de ' + fmt(data.people.length) + ' personas'))
@@ -267,6 +267,20 @@
   function renderPeople() { if (peopleBox) peopleBox.replaceChildren(peopleTable()) }
 
   // Lecturas de boletas y constancias: quién leyó, cuánto consumió y cuánto lleva cada persona.
+  // Pagos de planes recibidos por Culqi.
+  function paymentsSection() {
+    const rows = data.payments || []
+    if (!rows.length) return null
+    return el('section', { class: 'card' },
+      el('h2', {}, 'Pagos de planes'),
+      el('p', { class: 'muted small' }, 'Los últimos ' + fmt(rows.length) + ' cobros hechos con Culqi. El monto es lo cobrado, antes de la comisión.'),
+      el('div', { class: 'scroll' }, el('table', {},
+        el('thead', {}, el('tr', {}, el('th', {}, 'Fecha'), el('th', {}, 'Correo'), el('th', {}, 'Plan'), el('th', {}, 'Periodo'), el('th', {}, 'Medio'), el('th', { class: 'num' }, 'Monto'), el('th', {}, 'Vale hasta'), el('th', { class: 'hide-sm' }, 'Cargo'))),
+        el('tbody', {}, rows.map((p) => el('tr', {},
+          el('td', { class: 'nowrap' }, dateTime(p.created_at)), el('td', {}, p.user_email || '—'), el('td', {}, p.plan), el('td', {}, p.period === 'anio' ? '1 año' : '1 mes'),
+          el('td', {}, p.method), el('td', { class: 'num' }, 'S/ ' + (p.amount_cents / 100).toFixed(2)), el('td', { class: 'nowrap' }, dateOnly(p.plan_until)), el('td', { class: 'hide-sm' }, p.charge_id)))))))
+  }
+
   function usageSection() {
     const a = data.ai
     if (!a) return null
@@ -453,6 +467,7 @@
       loginSection(),
       eventsSection(),
       usageSection(),
+      paymentsSection(),
       el('div', { class: 'grid' },
         el('section', { class: 'card' }, el('h2', {}, 'Embudo'),
           el('p', { class: 'muted small' }, 'Navegadores que visitaron, cuántos terminaron con cuenta y cuántos crearon un evento.'),

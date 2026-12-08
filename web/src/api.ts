@@ -22,7 +22,7 @@ export const eventPath = (path: string) => `/api/e/${eventSlug}${path}`
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers: Record<string, string> = { ...(init?.body ? { 'Content-Type': 'application/json' } : {}) }
-  const slow = /\/(?:scan|ocr|gmail)\b/.test(path)
+  const slow = /\/(?:scan|ocr|gmail|cargo)\b/.test(path)
   const signal = init?.signal ?? (typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(slow ? 65_000 : 25_000) : undefined)
 
   let response: Response
@@ -188,6 +188,28 @@ export const fotos = {
   remove: (id: number) => request<{ ok: boolean }>(`/api/fotos/${id}`, { method: 'DELETE' }),
 }
 
+export interface PlanBudget {
+  plan: string
+  label: string
+  price: number
+  cap: number
+  spent: number
+  left: number
+  /** Hasta cuándo vale el plan pagado ('' si es el gratis o no vence). */
+  until?: string
+}
+export interface PlanOffer extends MailPlan {
+  periods: { id: 'mes' | 'anio'; label: string; months: number; amount_cents: number }[]
+}
+
+/** Pago de los planes con Culqi. enabled: false si el servidor no tiene las llaves (los planes se piden por correo). */
+export const pagos = {
+  config: () => request<{ enabled: boolean; public_key: string; email: string; current: PlanBudget; offers: PlanOffer[] }>('/api/pagos'),
+  /** review: el banco pide autenticar la tarjeta (3DS); se repite con auth_3ds. */
+  charge: (body: { plan: string; period: string; token: string; device_id?: string; auth_3ds?: Record<string, string> }) =>
+    request<{ ok?: boolean; review?: boolean; amount_cents?: number; current?: PlanBudget }>('/api/pagos/cargo', json(body)),
+}
+
 /** Correos por revisar: lo que la persona reenvía a su dirección privada (banco, Yape, delivery). */
 export const correo = {
   /** enabled: false si el servidor no tiene configurada la recepción de correos. */
@@ -212,7 +234,7 @@ export const correo = {
       gmail_sync_at?: string
       apps_rescanned?: boolean
       /** El plan de la persona y lo que lleva consumido en lecturas con IA este mes (dólares). */
-      plan?: { plan: string; label: string; price: number; cap: number; spent: number; left: number }
+      plan?: PlanBudget
       plans?: MailPlan[]
     }>('/api/correo'),
   /** Sincroniza los avisos de pago de Gmail con la llave que dio Google (total: cuántos nuevos encontró). */

@@ -30,19 +30,35 @@ export const planList = () => Object.entries(PLANS).map(([id, plan]) => ({ id, .
 /** Inicio del mes en curso (hora del Perú), en ISO. */
 const monthStart = () => `${new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 7)}-01T05:00:00.000Z`
 
-/** El plan de una persona y cuánto lleva consumido este mes: { plan, label, price, cap, spent, left }. */
+/** El plan vigente de una persona y cuánto lleva consumido este mes: { plan, label, price, cap, spent, left, until }. */
 export function budgetOf(userId) {
-  const id = pdb.prepare('SELECT plan FROM users WHERE id = ?').get(userId)?.plan
-  const plan = PLANS[id] ? id : 'gratis'
+  const row = pdb.prepare('SELECT plan, plan_until FROM users WHERE id = ?').get(userId)
+  // Un plan pagado que ya venció vuelve a ser el gratis.
+  const expired = Boolean(row?.plan_until) && row.plan_until < nowIso()
+  const plan = PLANS[row?.plan] && !expired ? row.plan : 'gratis'
+  const until = plan === 'gratis' ? '' : row.plan_until || ''
   const spent = pdb.prepare('SELECT COALESCE(SUM(cost_usd), 0) AS c FROM ai_reads WHERE user_id = ? AND at >= ?').get(userId, monthStart()).c
   const { label, price, cap } = PLANS[plan]
-  return { plan, label, price, cap, spent, left: Math.max(0, cap - spent) }
+  return { plan, label, price, cap, spent, left: Math.max(0, cap - spent), until }
 }
 
 /** Cambia el plan de una persona (desde /admin, mientras no haya cobro). false si el plan o la persona no existen. */
 export function setPlan(userId, plan) {
   if (!PLANS[plan]) return false
-  return pdb.prepare('UPDATE users SET plan = ? WHERE id = ?').run(plan, userId).changes > 0
+  return pdb.prepare("UPDATE users SET plan = ?, plan_until = '' WHERE id = ?").run(plan, userId).changes > 0
+}
+
+/**
+ * Activa un plan pagado por `months` meses y devuelve hasta cuándo vale (ISO).
+ * Si renueva el mismo plan antes de que venza, los meses se suman al final; si cambia de plan, corre desde hoy.
+ */
+export function activatePlan(userId, plan, months) {
+  const current = budgetOf(userId)
+  const from = current.plan === plan && current.until ? new Date(current.until) : new Date()
+  const until = new Date(from)
+  until.setUTCMonth(until.getUTCMonth() + months)
+  pdb.prepare('UPDATE users SET plan = ?, plan_until = ? WHERE id = ?').run(plan, until.toISOString(), userId)
+  return until.toISOString()
 }
 
 pdb.exec(`

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { ApiError, correo } from '../api'
+import { ApiError, correo, pagos, type PlanBudget, type PlanOffer } from '../api'
+import { culqi3ds, culqiDevice, openCulqi } from '../lib/culqi'
 import { soles } from '../lib/format'
 import { cachedGmailToken, clearCachedGmailToken, GMAIL_CANCELLED, prepareGmail } from '../lib/gmail'
 import { useLiveTopic } from '../lib/realtime'
@@ -191,21 +192,129 @@ function bundleLine(bundle: MailBundle) {
 
 const usd = (n: number) => `US$ ${n.toFixed(2)}`
 
-/** Los planes de lectura con IA. Todavía no se pagan desde la app: se piden por correo. */
-function PlansModal({ plans, current, onClose }: { plans: MailPlan[]; current: string; onClose: () => void }) {
+const solesOf = (cents: number) => `S/ ${(cents / 100).toFixed(2)}`
+const dayOf = (iso: string) => new Date(iso).toLocaleDateString('es-PE', { day: 'numeric', month: 'long', year: 'numeric' })
+
+/**
+ * Los planes de lectura con IA. Si el servidor tiene Culqi, se pagan aquí por un mes o un año
+ * (tarjeta o Yape, sin renovación automática); si no, se piden por correo.
+ */
+function PlansModal({ plans, current, onClose, onPaid }: { plans: MailPlan[]; current: string; onClose: () => void; onPaid: () => void }) {
+  const [pay, setPay] = useState<{ enabled: boolean; public_key: string; email: string; current: PlanBudget; offers: PlanOffer[] } | null>(null)
+  const [period, setPeriod] = useState<'mes' | 'anio'>('mes')
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState<{ text: string; error: boolean } | null>(null)
+  useEffect(() => {
+    let alive = true
+    pagos
+      .config()
+      .then((result) => {
+        if (alive) setPay(result)
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  const mine = pay?.current.plan || current
+  const until = pay?.current.until || ''
+
+  // Con el token del checkout se hace el cargo; si el banco pide autenticar la tarjeta, se repite con 3DS.
+  const charge = async (offer: PlanOffer, amountCents: number, token: string, deviceId: string) => {
+    if (!pay) return
+    setBusy(true)
+    setNote({ text: 'Procesando tu pago…', error: false })
+    try {
+      const body = { plan: offer.id, period, token, ...(deviceId ? { device_id: deviceId } : {}) }
+      let result = await pagos.charge(body)
+      if (result.review) {
+        setNote({ text: 'Tu banco pide confirmar el pago…', error: false })
+        const auth = await culqi3ds({ publicKey: pay.public_key, token, amountCents, email: pay.email })
+        result = await pagos.charge({ ...body, auth_3ds: auth })
+      }
+      if (!result.ok || !result.current) throw new Error('No se pudo confirmar el pago. Vuelve a intentarlo.')
+      setPay({ ...pay, current: result.current })
+      setNote({
+        text: `Listo: tu plan ${result.current.label} está activo${result.current.until ? ` hasta el ${dayOf(result.current.until)}` : ''}. Vuelve a sincronizar para leer lo que quedó pendiente.`,
+        error: false,
+      })
+      onPaid()
+    } catch (err) {
+      setNote({ text: err instanceof Error && err.message ? err.message : 'No se pudo hacer el pago.', error: true })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const start = async (offer: PlanOffer) => {
+    if (!pay) return
+    const chosen = offer.periods.find((item) => item.id === period)
+    if (!chosen) return
+    setNote(null)
+    try {
+      const deviceId = await culqiDevice(pay.public_key)
+      await openCulqi({
+        publicKey: pay.public_key,
+        title: `Juntay · Plan ${offer.label}`,
+        amountCents: chosen.amount_cents,
+        email: pay.email,
+        onToken: (token) => void charge(offer, chosen.amount_cents, token, deviceId),
+      })
+    } catch (err) {
+      setNote({ text: err instanceof Error ? err.message : 'No se pudo abrir el pago.', error: true })
+    }
+  }
+
+  const canPay = Boolean(pay?.enabled && pay.email)
   return (
     <Modal open onClose={onClose} title="Planes de Juntay" description="Cuánto puede leer Juntay de tus correos cada mes">
+      {canPay ? (
+        <p className="small">
+          Pagar por:{' '}
+          {(['mes', 'anio'] as const).map((id) => (
+            <label key={id} style={{ marginRight: 12 }}>
+              <input type="radio" name="periodo" checked={period === id} disabled={busy} onChange={() => setPeriod(id)} /> {id === 'mes' ? '1 mes' : '1 año'}
+            </label>
+          ))}
+        </p>
+      ) : null}
       <ul className="mail-bundle small">
-        {plans.map((plan) => (
-          <li key={plan.id}>
-            <strong>{plan.label}</strong> · {plan.price ? `${usd(plan.price)} al mes` : 'sin costo'} · hasta {usd(plan.cap)} de lectura al mes
-            {plan.id === current ? ' (tu plan)' : ''}
-          </li>
-        ))}
+        {plans.map((plan) => {
+          const offer = canPay ? pay?.offers.find((item) => item.id === plan.id) : undefined
+          const chosen = offer?.periods.find((item) => item.id === period)
+          return (
+            <li key={plan.id}>
+              <strong>{plan.label}</strong> · {plan.price ? `${usd(plan.price)} al mes` : 'sin costo'} · hasta {usd(plan.cap)} de lectura al mes
+              {plan.id === mine ? ` (tu plan${until ? `, hasta el ${dayOf(until)}` : ''})` : ''}
+              {offer && chosen ? (
+                <>
+                  {' '}
+                  <Button variant="soft" size="sm" disabled={busy} onClick={() => void start(offer)}>
+                    {plan.id === mine ? 'Renovar' : 'Pagar'} {solesOf(chosen.amount_cents)}
+                  </Button>
+                </>
+              ) : null}
+            </li>
+          )
+        })}
       </ul>
+      {note ? (
+        <p className={note.error ? 'gate-error' : 'small fin-sync-ok'} role={note.error ? 'alert' : 'status'}>
+          {note.text}
+        </p>
+      ) : null}
       <p className="small muted">
-        Los avisos de bancos, Yape y Plin que Juntay reconoce solo no consumen tu plan. Pronto podrás pagar tu plan desde aquí; por ahora escríbenos a{' '}
-        <a href="mailto:yuplasencia@gmail.com">yuplasencia@gmail.com</a> y lo activamos.
+        Los avisos de bancos, Yape y Plin que Juntay reconoce solo no consumen tu plan.{' '}
+        {canPay ? (
+          'Pagas con tarjeta o Yape a través de Culqi, en soles. No hay cobros automáticos: el plan vence solo si no lo renuevas, y vuelves al plan gratis.'
+        ) : pay?.enabled ? (
+          'Para pagar un plan necesitas una cuenta con correo: entra con tu correo o con Google.'
+        ) : (
+          <>
+            Pronto podrás pagar tu plan desde aquí; por ahora escríbenos a <a href="mailto:yuplasencia@gmail.com">yuplasencia@gmail.com</a> y lo activamos.
+          </>
+        )}
       </p>
     </Modal>
   )
@@ -888,7 +997,7 @@ export function MailInbox({ onImported }: { onImported?: () => void }) {
           }}
         />
       ) : null}
-      {plansOpen ? <PlansModal plans={box.plans} current={box.plan?.plan || 'gratis'} onClose={() => setPlansOpen(false)} /> : null}
+      {plansOpen ? <PlansModal plans={box.plans} current={box.plan?.plan || 'gratis'} onClose={() => setPlansOpen(false)} onPaid={() => void load()} /> : null}
     </section>
   )
 }

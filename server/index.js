@@ -54,6 +54,7 @@ import { linkVisitor, mountVisits } from './visits.js'
 import { GMAIL_READ, mountCorreo } from './correo.js'
 import { mountFinanzas, registerMail } from './finanzas.js'
 import { mountFotos } from './fotos.js'
+import { mountPagos } from './pagos.js'
 import { EMAIL_VERIFY, checkLoginCode, sendLoginCode } from './mail.js'
 import { closeAllUserStreams, mountRealtime, notifyUser } from './realtime.js'
 import { mountSecreto,secretBeforeMemberDelete, secretGameExists, secretSummary } from './secreto.js'
@@ -1584,6 +1585,9 @@ mountFotos(app, { requireUser })
 // Correos por revisar: lo que cada persona reenvía a su dirección privada (banco, Yape, delivery) o sincroniza de Gmail.
 // Al llegar, cada correo se lee y se anota solo en Mis finanzas (registerMail); la persona solo confirma.
 mountCorreo(app, { requireUser, onMail: registerMail })
+
+// Pago de los planes con Culqi (tarjeta o Yape).
+mountPagos(app, { requireUser, tooManyAttempts, failAttempt })
 
 // ---------- static ----------
 

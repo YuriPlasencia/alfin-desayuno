@@ -83,6 +83,8 @@ for (const [column, definition] of [
   ['commercial_at', 'TEXT'],
   // Plan de lectura con IA (ver PLANS en usage.js): fija el tope de consumo del mes.
   ['plan', "TEXT NOT NULL DEFAULT 'gratis'"],
+  // Hasta cuándo vale el plan pagado ('' = sin vencimiento: lo asignó el admin).
+  ['plan_until', "TEXT NOT NULL DEFAULT ''"],
 ]) {
   if (!pdb.prepare('PRAGMA table_info(users)').all().some((col) => col.name === column)) {
     pdb.exec(`ALTER TABLE users ADD COLUMN ${column} ${definition};`)
