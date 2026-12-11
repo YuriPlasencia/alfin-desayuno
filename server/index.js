@@ -118,7 +118,9 @@ app.use('/api', (req, res, next) => {
 // La sesión es un valor firmado: en la web va en una cookie HttpOnly; en la app de Android, en Authorization.
 
 const GOOGLE_CLIENT_ID = String(process.env.GOOGLE_CLIENT_ID || '').trim()
-const NAME_LOGIN = (!GOOGLE_CLIENT_ID && !EMAIL_VERIFY) || process.env.NAME_LOGIN === '1'
+// Solo cuando no hay otra forma de entrar (en local). Con Google o correo nunca: cada cuenta sin
+// verificar trae saldo de lectura con Claude, y crear muchas sería gastar a costa de Juntay.
+const NAME_LOGIN = !GOOGLE_CLIENT_ID && !EMAIL_VERIFY
 const SESSION_COOKIE = 'juntay_session'
 const SESSION_DAYS = 120
 const ATTEMPT_WINDOW_MS = 15 * 60 * 1000
