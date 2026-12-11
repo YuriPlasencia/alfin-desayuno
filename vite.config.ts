@@ -27,27 +27,20 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      injectRegister: 'auto',
+      injectRegister: false, // se registra en src/main.tsx: en la app de Android no debe haber caché
       includeAssets: ['favicon.svg', 'icons/apple-touch-icon.png'],
       manifest: {
         name: 'Juntay',
         short_name: 'Juntay',
-        description: 'Toma foto a tu boleta y Juntay anota tus gastos. Arma la vaca del grupo por Yape o Plin, con la constancia de cada aporte: tu familia, tu trabajo y tus amigos.',
+        description: 'Pizarra 2D y 3D para dar clase, tomar apuntes y compartirlos: escribe recto, convierte tu letra a LaTeX y exporta a PDF.',
         lang: 'es',
         start_url: '/',
         scope: '/',
         display: 'standalone',
-        orientation: 'portrait',
-        background_color: '#E8EDF5',
-        theme_color: '#1D3FBF',
-        categories: ['productivity', 'business'],
-        // Aparece en el menú Compartir del celular (Android, con la app instalada).
-        share_target: {
-          action: '/compartir',
-          method: 'POST',
-          enctype: 'multipart/form-data',
-          params: { title: 'titulo', text: 'texto', files: [{ name: 'constancia', accept: ['image/*'] }] },
-        },
+        orientation: 'any',
+        background_color: '#FBFCFE',
+        theme_color: '#18327E',
+        categories: ['education', 'productivity'],
         icons: [
           { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
           { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
@@ -55,12 +48,13 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        // MathJax y Three.js son grandes: también deben quedar para abrir la pizarra sin conexión.
+        maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//, /^\/admin/, /^\/privacidad/, /^\/terminos/],
         cleanupOutdatedCaches: true,
         clientsClaim: true,
-        importScripts: ['share-target.js'],
       },
       devOptions: { enabled: false },
     }),
@@ -76,8 +70,20 @@ export default defineConfig({
       },
     },
   },
+  optimizeDeps: {
+    include: [
+      'three', 'jspdf', 'perfect-freehand', 'idb-keyval',
+      'mathjax-full/js/mathjax.js', 'mathjax-full/js/input/tex.js', 'mathjax-full/js/output/svg.js',
+      'mathjax-full/js/adaptors/liteAdaptor.js', 'mathjax-full/js/handlers/html.js',
+      'mathjax-full/js/input/tex/base/BaseConfiguration.js', 'mathjax-full/js/input/tex/ams/AmsConfiguration.js',
+      'mathjax-full/js/input/tex/newcommand/NewcommandConfiguration.js', 'mathjax-full/js/input/tex/noundefined/NoUndefinedConfiguration.js',
+      'mathjax-full/js/input/tex/boldsymbol/BoldsymbolConfiguration.js', 'mathjax-full/js/input/tex/cancel/CancelConfiguration.js',
+    ],
+  },
   build: {
     outDir: path.join(dirname, 'dist'),
     emptyOutDir: true,
+    target: 'es2022',
+    chunkSizeWarningLimit: 1500,
   },
 })

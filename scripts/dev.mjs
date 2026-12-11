@@ -3,6 +3,12 @@ import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
+// Variables locales (claves de Claude, Google, Resend) desde .env, si existe.
+try {
+  process.loadEnvFile(path.join(root, '.env'))
+} catch {
+  /* sin .env: valores por defecto */
+}
 const node = process.execPath
 
 const commands = [
@@ -31,6 +37,6 @@ function shutdown() {
 
 process.on('SIGINT', shutdown)
 process.on('SIGTERM', shutdown)
-console.log('\n  Juntay en marcha')
+console.log('\n  Juntay (la pizarra) en marcha')
 console.log('  Web:  http://localhost:5173')
 console.log('  API:  http://localhost:8787/api/health\n')

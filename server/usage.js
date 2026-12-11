@@ -1,11 +1,10 @@
-import { nowIso } from './db.js'
-import { AI_ENABLED } from './ai.js'
+import { nowIso } from './util.js'
+import { AI_ENABLED } from './latex.js'
 import { pdb } from './platform.js'
 
 /*
- * Registro de lecturas de boletas, constancias y cotizaciones: quién la pidió, quién la leyó
- * (Claude o el OCR), cuántos tokens consumió y cuánto costó. De aquí salen el consumo del panel
- * /admin y la cuenta de lecturas gratis de cada persona.
+ * Registro de lecturas de letra a mano (→ LaTeX): quién la pidió, si Claude la leyó, cuántos
+ * tokens consumió y cuánto costó. De aquí salen el consumo del panel /admin y el tope de cada persona.
  *
  * El nombre y el correo se copian en cada fila: así el registro sigue completo aunque la
  * cuenta cambie de nombre o se borre.
@@ -16,8 +15,8 @@ export const FREE_READS = 500
 
 /**
  * Planes: cuánto cuesta cada uno al mes y cuánto puede consumir en lecturas con IA (dólares por mes).
- * Al llegar al tope se dejan de leer correos con IA hasta el mes siguiente o hasta mejorar el plan;
- * los avisos que entiende el lector local (sin IA) se siguen anotando.
+ * Al llegar al tope se deja de leer la letra a mano hasta el mes siguiente o hasta mejorar el plan;
+ * todo lo demás de la pizarra sigue igual.
  */
 export const PLANS = {
   gratis: { label: 'Gratis', price: 0, cap: 0.2 },
@@ -42,23 +41,10 @@ export function budgetOf(userId) {
   return { plan, label, price, cap, spent, left: Math.max(0, cap - spent), until }
 }
 
-/** Cambia el plan de una persona (desde /admin, mientras no haya cobro). false si el plan o la persona no existen. */
+/** Cambia el plan de una persona (desde /admin: todavía no hay cobro). false si el plan o la persona no existen. */
 export function setPlan(userId, plan) {
   if (!PLANS[plan]) return false
   return pdb.prepare("UPDATE users SET plan = ?, plan_until = '' WHERE id = ?").run(plan, userId).changes > 0
-}
-
-/**
- * Activa un plan pagado por `months` meses y devuelve hasta cuándo vale (ISO).
- * Si renueva el mismo plan antes de que venza, los meses se suman al final; si cambia de plan, corre desde hoy.
- */
-export function activatePlan(userId, plan, months) {
-  const current = budgetOf(userId)
-  const from = current.plan === plan && current.until ? new Date(current.until) : new Date()
-  const until = new Date(from)
-  until.setUTCMonth(until.getUTCMonth() + months)
-  pdb.prepare('UPDATE users SET plan = ?, plan_until = ? WHERE id = ?').run(plan, until.toISOString(), userId)
-  return until.toISOString()
 }
 
 pdb.exec(`
@@ -84,11 +70,10 @@ pdb.exec(`
 
 /**
  * Guarda una lectura.
- * - kind: 'evento' (constancia o cotización de un evento), 'gasto' o 'ingreso' (Mis finanzas),
- *   'correo' (un correo reenviado que se lleva a Mis finanzas).
- * - source: 'ia' (leyó Claude), 'ocr' (leyó el respaldo) o 'sin lectura' (ninguno pudo).
- * - usage: lo que devolvió readWithClaude; null si no se llamó a Claude.
- * Los tokens se guardan aunque al final haya leído el OCR: esa llamada a Claude también se cobra.
+ * - kind: 'latex' (letra a mano de una pizarra). Las filas de la app anterior traen 'evento', 'gasto', 'ingreso' o 'correo'.
+ * - slug: la pizarra de donde salió.
+ * - source: 'ia' (leyó Claude) o 'sin lectura' (no se pudo).
+ * - usage: el consumo de la llamada a Claude; null si no se llamó.
  */
 export function recordRead({ user, kind, slug = '', source, usage = null }) {
   try {
@@ -125,7 +110,7 @@ export function readsUsed(userId) {
 
 const DAY = "substr(datetime(at, '-5 hours'), 1, 10)"
 const dayOfIso = (iso) => new Date(new Date(iso).getTime() - 5 * 3600000).toISOString().slice(0, 10)
-const KIND = { evento: 'Constancias y cotizaciones', gasto: 'Boletas de compra', ingreso: 'Boletas de pago', correo: 'Correos reenviados' }
+const KIND = { latex: 'Letra a mano → LaTeX', evento: 'Constancias (app anterior)', gasto: 'Boletas (app anterior)', ingreso: 'Boletas de pago (app anterior)', correo: 'Correos (app anterior)' }
 
 /** Todo lo que muestra el panel sobre lecturas y consumo, para los últimos `days` días. */
 export function usageSummary(days) {
@@ -169,8 +154,7 @@ export function usageSummary(days) {
             COALESCE(NULLIF(u.name, ''), MAX(r.user_name)) name,
             COALESCE(NULLIF(u.email, ''), MAX(r.user_email)) email,
             COUNT(*) reads,
-            COALESCE(SUM(r.kind = 'evento'), 0) proofs,
-            COALESCE(SUM(r.kind IN ('gasto', 'ingreso')), 0) receipts,
+            COALESCE(SUM(r.kind = 'latex'), 0) latex,
             COALESCE(SUM(r.source = 'ia'), 0) ia,
             COALESCE(SUM(CASE WHEN r.at >= ? THEN 1 ELSE 0 END), 0) recent,
             COALESCE(SUM(r.input_tokens + r.output_tokens), 0) tokens,

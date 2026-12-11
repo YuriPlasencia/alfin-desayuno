@@ -1,18 +1,22 @@
 /**
- * Avisa al servidor que se abrió una página (para el panel /admin).
- * Manda la dirección, la página de donde vino y los parámetros utm, nada más.
- * Si falla, no pasa nada: la app sigue igual.
+ * Avisa al servidor que se abrió una pantalla (para el panel /admin).
+ * Manda la ruta (#/b/<id> se agrupa en el servidor), la página de donde vino y los parámetros utm.
+ * Solo en la web: la app de Android no cuenta visitas. Si falla, no pasa nada.
  */
+let referrer = document.referrer
 export function trackVisit() {
   try {
+    if ((window as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()) return
     const params = new URLSearchParams(window.location.search)
+    const route = window.location.hash.replace(/^#/, '') || '/'
     const body = JSON.stringify({
-      path: window.location.pathname,
-      referrer: document.referrer,
+      path: route.startsWith('/') ? route : '/',
+      referrer,
       utm_source: params.get('utm_source') || '',
       utm_medium: params.get('utm_medium') || '',
       utm_campaign: params.get('utm_campaign') || '',
     })
+    referrer = ''
     void fetch('/api/visit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true, credentials: 'same-origin' }).catch(() => {})
   } catch {
     /* sin registro de visita */

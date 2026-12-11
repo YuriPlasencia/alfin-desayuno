@@ -1,690 +1,730 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-10-23T13:26:03+00:00",
-  "title": "Design System: Al Fin Desayuno",
+  "generatedAt": "2026-12-08T15:39:48.895Z",
+  "title": "Design System: Pizarra",
   "extensions": {
     "colorMeta": {
-      "aluminum-frame": {
+      "paper": {
         "role": "neutral",
-        "displayName": "Aluminum Frame",
-        "canonical": "#e8edf5",
-        "purpose": "Page background; the frame around the board.",
+        "displayName": "Papel",
+        "canonical": "#FBFCFE",
         "tonalRamp": [
-          "#080b10",
-          "#21242a",
-          "#3c4046",
-          "#5a5e65",
-          "#797e85",
-          "#9a9fa6",
-          "#c1c4c9",
-          "#edeef1"
+          "#10131A",
+          "#2A3040",
+          "#5B6478",
+          "#A9B1C2",
+          "#D9DEE8",
+          "#E6EAF1",
+          "#F3F5F9",
+          "#FBFCFE"
         ]
       },
-      "aluminum-frame-deep": {
+      "n1": {
         "role": "neutral",
-        "displayName": "Aluminum Frame Deep",
-        "canonical": "#dce3ee",
-        "purpose": "Kanban trays, progress tracks, segmented trays.",
+        "displayName": "Papel, paso 1",
+        "canonical": "#F3F5F9",
         "tonalRamp": [
-          "#070b12",
-          "#1f242c",
-          "#3b4049",
-          "#585e67",
-          "#777e88",
-          "#989fa9",
-          "#c0c4cb",
-          "#eceff2"
+          "#10131A",
+          "#2A3040",
+          "#5B6478",
+          "#A9B1C2",
+          "#D9DEE8",
+          "#E6EAF1",
+          "#F3F5F9",
+          "#FBFCFE"
         ]
       },
-      "aluminum-edge": {
+      "n2": {
         "role": "neutral",
-        "displayName": "Aluminum Edge",
-        "canonical": "#c3ccda",
-        "purpose": "Board frame ring, marker tray, dashed empty borders.",
+        "displayName": "Papel, paso 2",
+        "canonical": "#E6EAF1",
         "tonalRamp": [
-          "#060b14",
-          "#1e242f",
-          "#39404c",
-          "#565e6a",
-          "#767e8b",
-          "#969fac",
-          "#bfc4ce",
-          "#eceff3"
+          "#10131A",
+          "#2A3040",
+          "#5B6478",
+          "#A9B1C2",
+          "#D9DEE8",
+          "#E6EAF1",
+          "#F3F5F9",
+          "#FBFCFE"
         ]
       },
-      "enamel-board": {
+      "seam": {
         "role": "neutral",
-        "displayName": "Enamel Board",
-        "canonical": "#ffffff",
-        "purpose": "Every writing surface: board, cards, inputs, magnets, bars.",
+        "displayName": "Costura",
+        "canonical": "#D9DEE8",
         "tonalRamp": [
-          "#0b0b0b",
-          "#242424",
-          "#404040",
-          "#5d5d5d",
-          "#7d7d7d",
-          "#9e9e9e",
-          "#c4c4c4",
-          "#eeeeee"
+          "#10131A",
+          "#2A3040",
+          "#5B6478",
+          "#A9B1C2",
+          "#D9DEE8",
+          "#E6EAF1",
+          "#F3F5F9",
+          "#FBFCFE"
         ]
       },
-      "enamel-well": {
+      "n4": {
         "role": "neutral",
-        "displayName": "Enamel Well",
-        "canonical": "#f3f6fa",
-        "purpose": "Recessed areas inside white surfaces.",
+        "displayName": "Borde de control",
+        "canonical": "#A9B1C2",
         "tonalRamp": [
-          "#090b0e",
-          "#222427",
-          "#3e4043",
-          "#5b5e61",
-          "#7b7d81",
-          "#9c9fa2",
-          "#c2c4c7",
-          "#eeeef0"
+          "#10131A",
+          "#2A3040",
+          "#5B6478",
+          "#A9B1C2",
+          "#D9DEE8",
+          "#E6EAF1",
+          "#F3F5F9",
+          "#FBFCFE"
+        ]
+      },
+      "mute": {
+        "role": "neutral",
+        "displayName": "Mudo",
+        "canonical": "#5B6478",
+        "tonalRamp": [
+          "#10131A",
+          "#2A3040",
+          "#5B6478",
+          "#A9B1C2",
+          "#D9DEE8",
+          "#E6EAF1",
+          "#F3F5F9",
+          "#FBFCFE"
+        ]
+      },
+      "n6": {
+        "role": "neutral",
+        "displayName": "Tinta, paso 6",
+        "canonical": "#2A3040",
+        "tonalRamp": [
+          "#10131A",
+          "#2A3040",
+          "#5B6478",
+          "#A9B1C2",
+          "#D9DEE8",
+          "#E6EAF1",
+          "#F3F5F9",
+          "#FBFCFE"
         ]
       },
       "ink": {
         "role": "neutral",
-        "displayName": "Marker Ink",
-        "canonical": "#0f172a",
-        "purpose": "Primary text; toast background.",
+        "displayName": "Tinta",
+        "canonical": "#10131A",
         "tonalRamp": [
-          "#040a1c",
-          "#1b2337",
-          "#363f55",
-          "#535d75",
-          "#727d96",
-          "#939eb8",
-          "#bcc4d6",
-          "#ebeef7"
+          "#10131A",
+          "#2A3040",
+          "#5B6478",
+          "#A9B1C2",
+          "#D9DEE8",
+          "#E6EAF1",
+          "#F3F5F9",
+          "#FBFCFE"
         ]
       },
-      "ink-soft": {
-        "role": "neutral",
-        "displayName": "Ink Soft",
-        "canonical": "#334155",
-        "purpose": "Secondary text.",
-        "tonalRamp": [
-          "#020b1b",
-          "#182437",
-          "#334155",
-          "#505f74",
-          "#6f7e95",
-          "#8fa0b7",
-          "#bac5d5",
-          "#eaeff7"
-        ]
-      },
-      "ink-muted": {
-        "role": "neutral",
-        "displayName": "Ink Muted",
-        "canonical": "#5b6b82",
-        "purpose": "Metadata, placeholders, done labels.",
-        "tonalRamp": [
-          "#020b1c",
-          "#172438",
-          "#324156",
-          "#4f5f75",
-          "#6e7e96",
-          "#8fa0b9",
-          "#b9c5d6",
-          "#e9eff7"
-        ]
-      },
-      "rule": {
-        "role": "neutral",
-        "displayName": "Rule",
-        "canonical": "#e2e8f0",
-        "purpose": "1px dividers and card borders.",
-        "tonalRamp": [
-          "#080b10",
-          "#20242a",
-          "#3b4046",
-          "#595e65",
-          "#787e85",
-          "#999fa6",
-          "#c1c4ca",
-          "#edeff1"
-        ]
-      },
-      "rule-strong": {
-        "role": "neutral",
-        "displayName": "Rule Strong",
-        "canonical": "#cbd5e1",
-        "purpose": "Control borders, unchecked boxes.",
-        "tonalRamp": [
-          "#060c13",
-          "#1d252e",
-          "#38414a",
-          "#565f69",
-          "#757e89",
-          "#969fab",
-          "#bec5cd",
-          "#eceff2"
-        ]
-      },
-      "marker-blue": {
+      "blue": {
         "role": "primary",
-        "displayName": "Marker Blue",
-        "canonical": "#1d3fbf",
-        "purpose": "Action and navigation, focus, progress, board title.",
+        "displayName": "Azul tinta",
+        "canonical": "#18327E",
         "tonalRamp": [
-          "#110060",
-          "#090084",
-          "#0f27a8",
-          "#274dcd",
-          "#4371f4",
-          "#6294ff",
-          "#9bc1ff",
-          "#dbefff"
+          "#020251",
+          "#122764",
+          "#18327E",
+          "#223F96",
+          "#4464B5",
+          "#7591D0",
+          "#A9B8E8",
+          "#C9D3F2"
         ]
       },
-      "marker-blue-deep": {
+      "blue-hi": {
         "role": "primary",
-        "displayName": "Marker Blue Deep",
-        "canonical": "#16309a",
-        "purpose": "Blue hover; text on blue wash.",
+        "displayName": "Azul tinta, hover",
+        "canonical": "#223F96",
         "tonalRamp": [
-          "#0b0053",
-          "#060276",
-          "#16309a",
-          "#3052be",
-          "#4d75e3",
-          "#6c97ff",
-          "#a1c2ff",
-          "#deefff"
+          "#020251",
+          "#122764",
+          "#18327E",
+          "#223F96",
+          "#4464B5",
+          "#7591D0",
+          "#A9B8E8",
+          "#C9D3F2"
         ]
       },
-      "marker-blue-wash": {
+      "blue-lo": {
         "role": "primary",
-        "displayName": "Marker Blue Wash",
-        "canonical": "#e9eefc",
-        "purpose": "Soft buttons, my magnet, info strips.",
+        "displayName": "Azul tinta, active",
+        "canonical": "#122764",
         "tonalRamp": [
-          "#080b13",
-          "#20242e",
-          "#3c3f4a",
-          "#595d69",
-          "#797d89",
-          "#999eab",
-          "#c1c4cd",
-          "#edeef2"
+          "#020251",
+          "#122764",
+          "#18327E",
+          "#223F96",
+          "#4464B5",
+          "#7591D0",
+          "#A9B8E8",
+          "#C9D3F2"
         ]
       },
-      "marker-blue-line": {
+      "on-blue": {
         "role": "primary",
-        "displayName": "Marker Blue Line",
-        "canonical": "#b9c7f2",
-        "purpose": "Tu iman dashed border; outline of what is mine.",
+        "displayName": "Sobre azul",
+        "canonical": "#C9D3F2",
         "tonalRamp": [
-          "#040725",
-          "#192142",
-          "#333e61",
-          "#505c81",
-          "#6f7ca3",
-          "#909dc6",
-          "#bac3e0",
-          "#eaeefc"
+          "#020251",
+          "#122764",
+          "#18327E",
+          "#223F96",
+          "#4464B5",
+          "#7591D0",
+          "#A9B8E8",
+          "#C9D3F2"
         ]
       },
-      "marker-red": {
+      "on-blue-dim": {
+        "role": "primary",
+        "displayName": "Sobre azul, tenue",
+        "canonical": "#A9B8E8",
+        "tonalRamp": [
+          "#020251",
+          "#122764",
+          "#18327E",
+          "#223F96",
+          "#4464B5",
+          "#7591D0",
+          "#A9B8E8",
+          "#C9D3F2"
+        ]
+      },
+      "grid": {
         "role": "secondary",
-        "displayName": "Marker Red",
-        "canonical": "#d33a2c",
-        "purpose": "Urgency and column heads. Shipped #d33a2c (not the contract #E5483A) so white-on-red and red-on-white reach about 4.76:1; #E5483A lives only in the brand mark and favicon artwork.",
+        "displayName": "Naranja del rayado",
+        "canonical": "#F0642A",
         "tonalRamp": [
-          "#3d0000",
-          "#640000",
-          "#8a0000",
-          "#b00b04",
-          "#d83f30",
-          "#ff6552",
-          "#ffa393",
-          "#ffe1d8"
+          "#8F3208",
+          "#C2470E",
+          "#F0642A",
+          "#FF9566",
+          "#F6B899",
+          "#F9CDB8",
+          "#FBDCCB",
+          "#FDEEE6"
         ]
       },
-      "marker-red-deep": {
+      "grid-text": {
         "role": "secondary",
-        "displayName": "Marker Red Deep",
-        "canonical": "#b42d21",
-        "purpose": "Red text on red wash; error toast.",
+        "displayName": "Naranja de texto",
+        "canonical": "#C2470E",
         "tonalRamp": [
-          "#390000",
-          "#5f0000",
-          "#840000",
-          "#aa2117",
-          "#d0493a",
-          "#f76d5b",
-          "#ffa798",
-          "#ffe2da"
+          "#8F3208",
+          "#C2470E",
+          "#F0642A",
+          "#FF9566",
+          "#F6B899",
+          "#F9CDB8",
+          "#FBDCCB",
+          "#FDEEE6"
         ]
       },
-      "marker-red-wash": {
+      "grid-deep": {
         "role": "secondary",
-        "displayName": "Marker Red Wash",
-        "canonical": "#fdeceb",
-        "purpose": "Blocked items, alert strip, danger button.",
+        "displayName": "Naranja profundo",
+        "canonical": "#8F3208",
         "tonalRamp": [
-          "#120808",
-          "#2c2120",
-          "#493c3b",
-          "#685a59",
-          "#887978",
-          "#aa9a99",
-          "#ccc1c0",
-          "#f2eded"
+          "#8F3208",
+          "#C2470E",
+          "#F0642A",
+          "#FF9566",
+          "#F6B899",
+          "#F9CDB8",
+          "#FBDCCB",
+          "#FDEEE6"
         ]
       },
-      "marker-green": {
+      "tint": {
+        "role": "secondary",
+        "displayName": "Tinte",
+        "canonical": "#FDEEE6",
+        "tonalRamp": [
+          "#8F3208",
+          "#C2470E",
+          "#F0642A",
+          "#FF9566",
+          "#F6B899",
+          "#F9CDB8",
+          "#FBDCCB",
+          "#FDEEE6"
+        ]
+      },
+      "tint-seam": {
+        "role": "secondary",
+        "displayName": "Costura de tinte",
+        "canonical": "#F6B899",
+        "tonalRamp": [
+          "#8F3208",
+          "#C2470E",
+          "#F0642A",
+          "#FF9566",
+          "#F6B899",
+          "#F9CDB8",
+          "#FBDCCB",
+          "#FDEEE6"
+        ]
+      },
+      "hoja-negra": {
         "role": "tertiary",
-        "displayName": "Marker Green",
-        "canonical": "#15803d",
-        "purpose": "Done: check stroke, success button, Hecho head, win toast.",
+        "displayName": "Pizarra negra",
+        "canonical": "#16181D",
         "tonalRamp": [
-          "#001600",
-          "#003300",
-          "#00520e",
-          "#00722f",
-          "#31934f",
-          "#57b66f",
-          "#99d5a5",
-          "#dcf7e0"
-        ]
+          "#090B10",
+          "#24262C",
+          "#404248",
+          "#616369",
+          "#83868D",
+          "#A8ABB2",
+          "#CBCED5",
+          "#EBEEF6"
+        ],
+        "note": "Excepción con nombre: hoja elegida por el usuario. No es cromo."
       },
-      "marker-green-deep": {
+      "hoja-verde": {
         "role": "tertiary",
-        "displayName": "Marker Green Deep",
-        "canonical": "#116632",
-        "purpose": "Green hover; text on green wash.",
+        "displayName": "Pizarra verde",
+        "canonical": "#1E4636",
         "tonalRamp": [
-          "#001500",
-          "#003100",
-          "#004f1c",
-          "#1e6f3a",
-          "#439059",
-          "#66b27a",
-          "#a1d3ab",
-          "#dff5e3"
-        ]
+          "#000F08",
+          "#032E20",
+          "#244B3B",
+          "#456D5C",
+          "#67917E",
+          "#8CB6A2",
+          "#AED9C5",
+          "#CEFBE6"
+        ],
+        "note": "Excepción con nombre: hoja elegida por el usuario. No es cromo."
       },
-      "marker-green-wash": {
+      "laser": {
         "role": "tertiary",
-        "displayName": "Marker Green Wash",
-        "canonical": "#e5f4ea",
-        "purpose": "Done badges, checked step box.",
+        "displayName": "Láser",
+        "canonical": "#F03030",
         "tonalRamp": [
-          "#050e08",
-          "#1c2720",
-          "#37433b",
-          "#556159",
-          "#748178",
-          "#95a299",
-          "#bdc7c0",
-          "#ebf0ed"
-        ]
+          "#200000",
+          "#4F0003",
+          "#81010A",
+          "#BB0415",
+          "#F03030",
+          "#FF7F73",
+          "#FDBBB3",
+          "#FDE9E7"
+        ],
+        "note": "Excepción con nombre: solo sobre el lienzo y en la miniatura de plantilla."
       },
-      "amber": {
+      "tinta-negro": {
         "role": "tertiary",
-        "displayName": "Amber",
-        "canonical": "#b45309",
-        "purpose": "Soon badges, free capacity.",
+        "displayName": "Tinta negra",
+        "canonical": "#10131A",
         "tonalRamp": [
-          "#310000",
-          "#540000",
-          "#771800",
-          "#9b3c00",
-          "#c05e1c",
-          "#e58044",
-          "#f8b28c",
-          "#ffe7d5"
-        ]
+          "#10131A",
+          "#2A3040",
+          "#5B6478",
+          "#A9B1C2",
+          "#D9DEE8",
+          "#E6EAF1",
+          "#F3F5F9",
+          "#FBFCFE"
+        ],
+        "note": "Tinta del usuario."
       },
-      "amber-wash": {
+      "tinta-azul": {
         "role": "tertiary",
-        "displayName": "Amber Wash",
-        "canonical": "#fdf2e1",
-        "purpose": "Soon badges, offline bar.",
+        "displayName": "Tinta azul",
+        "canonical": "#1F3FBF",
         "tonalRamp": [
-          "#110a02",
-          "#2b2316",
-          "#473e31",
-          "#655c4e",
-          "#867c6d",
-          "#a79d8d",
-          "#cac3b8",
-          "#f1eee9"
-        ]
+          "#010037",
+          "#07017D",
+          "#132AAB",
+          "#2E53D4",
+          "#4D7AFE",
+          "#85A8FD",
+          "#B8CDFD",
+          "#E7EFFE"
+        ],
+        "note": "Tinta del usuario."
       },
-      "yolk": {
+      "tinta-rojo": {
         "role": "tertiary",
-        "displayName": "Yolk",
-        "canonical": "#f2b21b",
-        "purpose": "Breakfast warmth: rail subtitle, meter, nuevo tag, win icon.",
+        "displayName": "Tinta roja",
+        "canonical": "#D7263D",
         "tonalRamp": [
-          "#280000",
-          "#480d00",
-          "#682e00",
-          "#8a4f00",
-          "#ac6f00",
-          "#d09100",
-          "#e7bd71",
-          "#ffeccb"
-        ]
+          "#200002",
+          "#4F000C",
+          "#80001B",
+          "#BB012B",
+          "#E93B4B",
+          "#FE7E7F",
+          "#FEB9B7",
+          "#FFE8E7"
+        ],
+        "note": "Tinta del usuario."
       },
-      "rail-navy": {
-        "role": "neutral",
-        "displayName": "Rail Navy",
-        "canonical": "#12205a",
-        "purpose": "Desktop navigation rail.",
+      "tinta-verde": {
+        "role": "tertiary",
+        "displayName": "Tinta verde",
+        "canonical": "#1B8A5A",
         "tonalRamp": [
-          "#020036",
-          "#0f1c56",
-          "#283b77",
-          "#445a99",
-          "#627abc",
-          "#829ce1",
-          "#b1c3f3",
-          "#e5eeff"
-        ]
+          "#001006",
+          "#012F1B",
+          "#055031",
+          "#07764B",
+          "#349C6B",
+          "#5EC28E",
+          "#83E6B1",
+          "#C5FEDD"
+        ],
+        "note": "Tinta del usuario."
       },
-      "rail-navy-raised": {
-        "role": "neutral",
-        "displayName": "Rail Navy Raised",
-        "canonical": "#1a2b70",
-        "purpose": "Rail hover and countdown card.",
+      "tinta-naranja": {
+        "role": "tertiary",
+        "displayName": "Tinta naranja",
+        "canonical": "#E8590C",
         "tonalRamp": [
-          "#03003d",
-          "#0d195d",
-          "#25397f",
-          "#4158a1",
-          "#5f79c5",
-          "#7e9bea",
-          "#aec3f9",
-          "#e4eeff"
-        ]
+          "#1D0200",
+          "#461300",
+          "#722600",
+          "#A63C00",
+          "#DE5302",
+          "#FE8351",
+          "#FEBCA3",
+          "#FDEAE2"
+        ],
+        "note": "Tinta del usuario."
       },
-      "rail-ink": {
-        "role": "neutral",
-        "displayName": "Rail Ink",
-        "canonical": "#c9d3f5",
-        "purpose": "Resting text on the rail.",
+      "tinta-violeta": {
+        "role": "tertiary",
+        "displayName": "Tinta violeta",
+        "canonical": "#7B2CBF",
         "tonalRamp": [
-          "#06081f",
-          "#1c223b",
-          "#373e5a",
-          "#545c79",
-          "#737c9b",
-          "#949dbd",
-          "#bdc3da",
-          "#ebeef9"
-        ]
+          "#130027",
+          "#36005D",
+          "#5A0295",
+          "#7F31C3",
+          "#A35AEC",
+          "#C18EFF",
+          "#DAC0FE",
+          "#F2EBFD"
+        ],
+        "note": "Tinta del usuario."
+      },
+      "tinta-tiza": {
+        "role": "tertiary",
+        "displayName": "Tiza",
+        "canonical": "#F4F5F7",
+        "tonalRamp": [
+          "#10131A",
+          "#2A3040",
+          "#5B6478",
+          "#A9B1C2",
+          "#D9DEE8",
+          "#E6EAF1",
+          "#F3F5F9",
+          "#FBFCFE"
+        ],
+        "note": "Tinta del usuario; sustituye a la negra sobre hojas oscuras."
       }
     },
     "typographyMeta": {
-      "display": {
-        "displayName": "Display",
-        "purpose": "Board title in marker blue."
-      },
-      "numeral": {
-        "displayName": "Numeral",
-        "purpose": "Countdown and headline figures, tabular."
-      },
       "headline": {
-        "displayName": "Headline",
-        "purpose": "Modal and splash titles."
+        "displayName": "Titular",
+        "purpose": "Título de la biblioteca y de las pantallas de aviso centrado; 20 px en estados vacíos."
       },
       "title": {
-        "displayName": "Title",
-        "purpose": "Card heads (17px) and item titles (16px)."
+        "displayName": "Título",
+        "purpose": "Título de la pizarra, de paneles y diálogos (16 px), nombre de tarjeta (14.5 px) y de plantilla."
       },
       "body": {
-        "displayName": "Body",
-        "purpose": "Base text, 15px/1.5."
-      },
-      "body-sm": {
-        "displayName": "Small",
-        "purpose": "Metadata and hints."
+        "displayName": "Cuerpo",
+        "purpose": "Texto corrido y campos."
       },
       "label": {
-        "displayName": "Label",
-        "purpose": "Buttons, chips, nav, magnets."
+        "displayName": "Rótulo",
+        "purpose": "Botones; filas de menú al mismo tamaño a 400; texto secundario a 13 px."
       },
-      "column-head": {
-        "displayName": "Column Head",
-        "purpose": "Uppercase board column labels in marker red over a 2px blue rule."
+      "caption": {
+        "displayName": "Leyenda",
+        "purpose": "Etiquetas de campo, leyendas de grupo y cabecera de carpetas."
+      },
+      "measure": {
+        "displayName": "Medida",
+        "purpose": "Zoom, recuentos, ocupación de página, LaTeX, expresiones y enlaces. Solo pesos 400 y 500, cifras tabulares."
+      },
+      "ruler": {
+        "displayName": "Regla",
+        "purpose": "Cifras dibujadas en las reglas del lienzo; 9 px para «cm» y las pestañas de página."
       }
     },
     "shadows": [
       {
-        "name": "magnet",
-        "value": "0 2px 3px -1px rgba(15,23,42,0.28), 0 1px 0 rgba(15,23,42,0.08)",
-        "purpose": "Magnets, actor selector, active rail item, active segment, selected chip."
+        "name": "ninguna",
+        "value": "none",
+        "purpose": "El sistema no usa sombras de elevación: las superficies se separan con costuras de 1 px."
       },
       {
-        "name": "magnet-dot",
-        "value": "0 1px 2px rgba(15,23,42,0.35)",
-        "purpose": "Colored dot inside magnets and pins."
+        "name": "anillo-tinta-elegida",
+        "value": "inset 0 0 0 2px var(--blue)",
+        "purpose": "Anillo interior de la muestra de tinta seleccionada."
       },
       {
-        "name": "sm",
-        "value": "0 1px 2px rgba(15,23,42,0.06)",
-        "purpose": "Count pills in column heads."
+        "name": "anillo-activo",
+        "value": "inset 0 0 0 1.5px var(--blue)",
+        "purpose": "Grosor seleccionado; con var(--on-blue), botón del riel cuyo panel está abierto."
       },
       {
-        "name": "card",
-        "value": "0 1px 2px rgba(15,23,42,0.05), 0 6px 16px -10px rgba(15,23,42,0.22)",
-        "purpose": "Cards, task, agreement and member cards."
-      },
-      {
-        "name": "overlay",
-        "value": "0 24px 48px -24px rgba(15,23,42,0.38)",
-        "purpose": "Modals, toasts, splash brand."
-      },
-      {
-        "name": "board-frame",
-        "value": "0 0 0 7px #d3dae6, 0 0 0 8px #c3ccda, 0 20px 36px -22px rgba(15,23,42,0.45)",
-        "purpose": "Home board only: aluminum frame, edge and cast shadow."
-      },
-      {
-        "name": "focus-halo",
-        "value": "0 0 0 3px rgba(29,63,191,0.14)",
-        "purpose": "Input and search focus."
+        "name": "filo-de-muestra",
+        "value": "inset 0 0 0 1px rgba(16, 19, 26, .22)",
+        "purpose": "Filo que mantiene visibles las tintas claras sobre el papel."
       }
     ],
     "motion": [
       {
-        "name": "ease-out",
-        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
-        "purpose": "Check stroke, progress fills, modal/toast rise, view transitions."
+        "name": "asiento",
+        "value": "180ms, 1 - (1 - t)^4",
+        "purpose": "Único gesto con autoría: los trazos se asientan sobre la raya al enderezar el renglón. Instantáneo con movimiento reducido."
       },
       {
-        "name": "check-draw",
-        "value": "0.32s",
-        "purpose": "Marker check stroke-dashoffset."
+        "name": "raya-marcada",
+        "value": "700ms",
+        "purpose": "Tras el asiento, la raya activa pasa de 2 px al 85 % a 3 px al 100 %."
       },
       {
-        "name": "progress",
-        "value": "0.5s-0.6s",
-        "purpose": "Progress and meter fills."
+        "name": "ease",
+        "value": "cubic-bezier(.2, .7, .2, 1)",
+        "purpose": "Curva de las respuestas de estado en CSS (--ease)."
       },
       {
-        "name": "view-transition",
-        "value": "0.38s",
-        "purpose": "Activity moving between columns."
+        "name": "estado",
+        "value": "120ms",
+        "purpose": "Fondo, borde y color al pasar el cursor o pulsar; entrada de menús."
       },
       {
-        "name": "win-pop",
-        "value": "0.42s",
-        "purpose": "Win toast when an activity jumps to Hecho."
+        "name": "interruptor",
+        "value": "150ms",
+        "purpose": "Pista y pulgar del interruptor."
       },
       {
-        "name": "hover",
-        "value": "0.15s ease",
-        "purpose": "Color and border state changes."
+        "name": "entrada",
+        "value": "180ms",
+        "purpose": "Entrada de paneles, hojas inferiores y avisos (6–16 px de desplazamiento con opacidad)."
+      },
+      {
+        "name": "estela-laser",
+        "value": "1600ms",
+        "purpose": "Tiempo en que se apaga la estela del puntero láser."
+      },
+      {
+        "name": "movimiento-reducido",
+        "value": "prefers-reduced-motion: reduce",
+        "purpose": "Anula transiciones y animaciones CSS y hace instantáneo el asiento."
       }
     ],
     "breakpoints": [
       {
-        "name": "wide",
-        "value": "1180px"
+        "name": "compacto",
+        "value": "1080px",
+        "purpose": "Las pestañas de modo pasan a selector; el estado de guardado queda en icono."
       },
       {
-        "name": "rail",
-        "value": "960px"
+        "name": "estrecho",
+        "value": "720px",
+        "purpose": "Riel como barra inferior, menús y paneles como hojas inferiores, biblioteca apilada."
       },
       {
-        "name": "phone",
-        "value": "640px"
+        "name": "puntero-grueso",
+        "value": "(pointer: coarse)",
+        "purpose": "El objetivo táctil --hit pasa de 32 a 44 px."
+      },
+      {
+        "name": "sin-hover",
+        "value": "(hover: none)",
+        "purpose": "El detalle de la tarjeta se muestra siempre."
+      }
+    ],
+    "assets": [
+      {
+        "name": "icono",
+        "source": "public/icon.svg",
+        "provenance": "SVG escrito a mano. Los PNG de public/ (icon-192, icon-512, icon-maskable-512) y los ic_launcher* de android/app/src/main/res/mipmap-* se generan desde él con scripts/icons.mjs (npm run icons, sharp)."
+      },
+      {
+        "name": "iconos de interfaz",
+        "source": "lucide-react",
+        "provenance": "Iconos de trazo de la biblioteca Lucide; los sólidos 3D del panel son dibujos de línea propios en src/ui/panels.tsx."
+      },
+      {
+        "name": "tipografías",
+        "source": "@fontsource-variable/atkinson-hyperlegible-next, @fontsource/atkinson-hyperlegible-mono (400, 500)",
+        "provenance": "Servidas desde el propio paquete, sin red."
       }
     ]
   },
   "components": [
     {
-      "name": "Primary Button",
+      "name": "Botón",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "Botón por defecto: papel con borde fino. Para acciones secundarias con nombre (Exportar, Abrir archivo, Enderezar).",
+      "html": "<button class=\"ds-btn\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 15V3\"/><path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/><path d=\"m7 10 5 5 5-5\"/></svg><span>Exportar</span></button>",
+      "css": ".ds-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--hit, 32px); padding: 0 12px; border: 1px solid var(--n4, #A9B1C2); border-radius: var(--r, 4px); background: var(--paper, #FBFCFE); color: var(--ink, #10131A); font: 560 13.5px/1.4 var(--ui, 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif); white-space: nowrap; cursor: pointer; transition: background .12s, border-color .12s, color .12s; } .ds-btn:hover { background: var(--n1, #F3F5F9); border-color: var(--mute, #5B6478); } .ds-btn:active { background: var(--n2, #E6EAF1); } .ds-btn:focus-visible { outline: 2px solid var(--blue, #18327E); outline-offset: 2px; }"
+    },
+    {
+      "name": "Botón primario",
       "kind": "button",
       "refersTo": "button-primary",
-      "description": "Main action; marker blue, presses 1px.",
-      "html": "<button class=\"ds-btn-primary\">Nueva actividad</button>",
-      "css": ".ds-btn-primary{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:42px;padding:0 16px;border-radius:10px;font-family:var(--font);font-size:14.5px;font-weight:650;border:1px solid transparent;cursor:pointer;background:var(--blue);color:#fff;box-shadow:0 2px 4px -2px rgba(29,63,191,.6);transition:transform .12s ease,background .15s ease}.ds-btn-primary:hover{background:var(--blue-ink)}.ds-btn-primary:active{transform:translateY(1px)}.ds-btn-primary:focus-visible{outline:2.5px solid var(--blue);outline-offset:2px}"
+      "description": "Azul tinta con texto blanco. Uno por vista: Compartir, Nueva pizarra, la acción del panel.",
+      "html": "<button class=\"ds-btn-primary\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"18\" cy=\"5\" r=\"3\"/><circle cx=\"6\" cy=\"12\" r=\"3\"/><circle cx=\"18\" cy=\"19\" r=\"3\"/><line x1=\"8.59\" x2=\"15.42\" y1=\"13.51\" y2=\"17.49\"/><line x1=\"15.41\" x2=\"8.59\" y1=\"6.51\" y2=\"10.49\"/></svg><span>Compartir</span></button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--hit, 32px); padding: 0 12px; border: 1px solid var(--n4, #A9B1C2); border-radius: var(--r, 4px); background: var(--paper, #FBFCFE); color: var(--ink, #10131A); font: 560 13.5px/1.4 var(--ui, 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif); white-space: nowrap; cursor: pointer; transition: background .12s, border-color .12s, color .12s; background: var(--blue, #18327E); border-color: var(--blue, #18327E); color: #fff; } .ds-btn-primary:hover { background: var(--blue-hi, #223F96); border-color: var(--blue-hi, #223F96); } .ds-btn-primary:active { background: var(--blue-lo, #122764); } .ds-btn-primary:focus-visible { outline: 2px solid var(--blue, #18327E); outline-offset: 2px; }"
     },
     {
-      "name": "Success Button",
+      "name": "Botón de acento",
       "kind": "button",
-      "refersTo": "button-success",
-      "description": "Mark-done action; marker green.",
-      "html": "<button class=\"ds-btn-success\">Marcar hecha</button>",
-      "css": ".ds-btn-success{display:inline-flex;align-items:center;min-height:42px;padding:0 16px;border-radius:10px;border:none;font-family:var(--font);font-size:14.5px;font-weight:650;background:var(--green);color:#fff;box-shadow:0 2px 4px -2px rgba(21,128,61,.6);cursor:pointer;transition:background .15s ease,transform .12s ease}.ds-btn-success:hover{background:var(--green-ink)}.ds-btn-success:active{transform:translateY(1px)}.ds-btn-success:focus-visible{outline:2.5px solid var(--blue);outline-offset:2px}"
+      "refersTo": "button-accent",
+      "description": "Tinte con borde naranja: la acción que toca la letra o el rayado, y el modo de giro 3D activo.",
+      "html": "<button class=\"ds-btn-accent\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72\"/><path d=\"m14 7 3 3\"/><path d=\"M5 6v4\"/><path d=\"M19 14v4\"/><path d=\"M10 2v2\"/><path d=\"M7 8H3\"/><path d=\"M21 16h-4\"/><path d=\"M11 3H9\"/></svg><span>Pasar a LaTeX</span></button>",
+      "css": ".ds-btn-accent { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--hit, 32px); padding: 0 12px; border: 1px solid var(--n4, #A9B1C2); border-radius: var(--r, 4px); background: var(--paper, #FBFCFE); color: var(--ink, #10131A); font: 560 13.5px/1.4 var(--ui, 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif); white-space: nowrap; cursor: pointer; transition: background .12s, border-color .12s, color .12s; background: var(--tint, #FDEEE6); border-color: var(--grid, #F0642A); color: var(--grid-deep, #8F3208); } .ds-btn-accent:hover { background: #FBDCCB; } .ds-btn-accent:focus-visible { outline: 2px solid var(--blue, #18327E); outline-offset: 2px; }"
     },
     {
-      "name": "Outline Button",
+      "name": "Botón destructivo",
       "kind": "button",
-      "refersTo": "button-outline",
-      "description": "Secondary action on white.",
-      "html": "<button class=\"ds-btn-outline\">Editar</button>",
-      "css": ".ds-btn-outline{display:inline-flex;align-items:center;min-height:42px;padding:0 16px;border-radius:10px;font-family:var(--font);font-size:14.5px;font-weight:650;background:var(--board);border:1px solid var(--line-strong);color:var(--ink-2);cursor:pointer;transition:border-color .15s ease,color .15s ease}.ds-btn-outline:hover{border-color:var(--blue);color:var(--blue)}.ds-btn-outline:focus-visible{outline:2.5px solid var(--blue);outline-offset:2px}"
+      "refersTo": "button-danger",
+      "description": "En reposo es un botón por defecto; al pasar el cursor se invierte a tinta sobre papel. Nunca rojo; se aísla al final de la tira o tras un separador.",
+      "html": "<button class=\"ds-btn-danger\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M10 11v6\"/><path d=\"M14 11v6\"/><path d=\"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6\"/><path d=\"M3 6h18\"/><path d=\"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2\"/></svg><span>Eliminar</span></button>",
+      "css": ".ds-btn-danger { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--hit, 32px); padding: 0 12px; border: 1px solid var(--n4, #A9B1C2); border-radius: var(--r, 4px); background: var(--paper, #FBFCFE); color: var(--ink, #10131A); font: 560 13.5px/1.4 var(--ui, 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif); white-space: nowrap; cursor: pointer; transition: background .12s, border-color .12s, color .12s; } .ds-btn-danger:hover { background: var(--ink, #10131A); border-color: var(--ink, #10131A); color: var(--paper, #FBFCFE); } .ds-btn-danger:focus-visible { outline: 2px solid var(--blue, #18327E); outline-offset: 2px; }"
     },
     {
-      "name": "Text Field",
+      "name": "Campo",
       "kind": "input",
       "refersTo": "input",
-      "description": "Form input with blue focus halo.",
-      "html": "<label class=\"ds-field\"><span class=\"ds-field-label\">Título</span><input class=\"ds-input\" placeholder=\"Ej. Comprar pan\" /></label>",
-      "css": ".ds-field{display:flex;flex-direction:column;gap:6px;font-family:var(--font)}.ds-field-label{font-size:13px;font-weight:700;color:var(--ink-2)}.ds-input{min-height:42px;padding:9px 12px;border-radius:10px;border:1px solid var(--line-strong);background:var(--board);font-family:inherit;font-size:15px;color:var(--ink);transition:border-color .15s ease,box-shadow .15s ease}.ds-input::placeholder{color:#8391a7}.ds-input:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 3px rgba(29,63,191,.14)}"
+      "description": "Campo de texto con etiqueta encima. Foco: borde y contorno azules. Error: borde y mensaje en naranja de texto.",
+      "html": "<label class=\"ds-field\"><span>Correo de la persona</span><input class=\"ds-input\" type=\"email\" placeholder=\"nombre@correo.com\"></label>",
+      "css": ".ds-field { display: flex; flex-direction: column; gap: 4px; font-family: var(--ui, 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif); } .ds-field > span { font-size: 12.5px; font-weight: 600; color: var(--n6, #2A3040); } .ds-input { min-height: var(--hit, 32px); padding: 0 8px; border: 1px solid var(--n4, #A9B1C2); border-radius: var(--r, 4px); background: var(--paper, #FBFCFE); color: var(--ink, #10131A); font: 400 14px/1.4 var(--ui, 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif); } .ds-input::placeholder { color: var(--mute, #5B6478); opacity: 1; } .ds-input:hover { border-color: var(--mute, #5B6478); } .ds-input:focus-visible { outline: 2px solid var(--blue, #18327E); outline-offset: 0; border-color: var(--blue, #18327E); } .ds-input[aria-invalid='true'] { border-color: var(--grid-text, #C2470E); }"
     },
     {
-      "name": "Magnet",
+      "name": "Segmentado e interruptor",
       "kind": "custom",
-      "refersTo": "magnet",
-      "description": "A person as a board magnet; the me variant takes the blue wash.",
-      "html": "<span class=\"ds-magnet\"><i style=\"background:#E4572E\"></i>Diego</span> <span class=\"ds-magnet is-me\"><i style=\"background:#3B6EA5\"></i>Ana</span>",
-      "css": ".ds-magnet{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px 0 5px;border-radius:999px;background:var(--board);border:1px solid var(--line);box-shadow:var(--magnet-shadow);font-family:var(--font);font-size:13px;font-weight:650;color:var(--ink)}.ds-magnet i{width:18px;height:18px;border-radius:50%;box-shadow:0 1px 2px rgba(15,23,42,.35)}.ds-magnet.is-me{border-color:var(--blue-line);background:var(--blue-soft);color:var(--blue-ink)}"
+      "refersTo": "segmented",
+      "description": "Elección única entre pocas opciones (modo, fondo, rayado) y ajuste de sí o no con su etiqueta (Renglón magnético).",
+      "html": "<div class=\"ds-seg-row\"><div class=\"ds-seg\" role=\"radiogroup\" aria-label=\"Modo\"><button role=\"radio\" aria-checked=\"false\">Clase</button><button role=\"radio\" aria-checked=\"true\" class=\"ds-seg-on\">Matemáticas</button><button role=\"radio\" aria-checked=\"false\">Arte</button><button role=\"radio\" aria-checked=\"false\">Diseño</button></div><button class=\"ds-switch\" role=\"switch\" aria-checked=\"true\"><span class=\"ds-switch-track\"><span class=\"ds-switch-thumb\"></span></span><span>Renglón magnético</span></button></div>",
+      "css": ".ds-seg-row { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; font-family: var(--ui, 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif); } .ds-seg { display: inline-flex; padding: 2px; gap: 2px; border: 1px solid var(--seam, #D9DEE8); border-radius: var(--r, 4px); background: var(--n1, #F3F5F9); } .ds-seg button { min-height: calc(var(--hit, 32px) - 6px); padding: 0 12px; border: 0; border-radius: 3px; background: none; font: 400 13px/1.4 inherit; font-family: inherit; color: var(--n6, #2A3040); cursor: pointer; transition: background .12s, color .12s; } .ds-seg button:hover { background: var(--n2, #E6EAF1); } .ds-seg button.ds-seg-on { background: var(--blue, #18327E); color: #fff; font-weight: 600; } .ds-seg button:focus-visible, .ds-switch:focus-visible { outline: 2px solid var(--blue, #18327E); outline-offset: 2px; } .ds-switch { display: inline-flex; align-items: center; gap: 8px; min-height: var(--hit, 32px); border: 0; background: none; padding: 0; font: 400 13px/1.4 inherit; font-family: inherit; color: var(--ink, #10131A); cursor: pointer; } .ds-switch-track { width: 32px; height: 18px; border-radius: 9px; background: var(--n4, #A9B1C2); padding: 2px; transition: background .15s; } .ds-switch-thumb { display: block; width: 14px; height: 14px; border-radius: 50%; background: var(--paper, #FBFCFE); transition: transform .15s cubic-bezier(.2, .7, .2, 1); } .ds-switch[aria-checked='true'] .ds-switch-track { background: var(--blue, #18327E); } .ds-switch[aria-checked='true'] .ds-switch-thumb { transform: translateX(14px); }"
     },
     {
-      "name": "Step Check",
-      "kind": "custom",
-      "refersTo": null,
-      "description": "Markable step; checking draws a green marker stroke.",
-      "html": "<button class=\"ds-step\" onclick=\"this.classList.toggle('is-done')\"><span class=\"ds-step-box\"><svg viewBox=\"0 0 24 24\"><path d=\"M5 12.5 10 17.5 19.5 6.5\"/></svg></span><span class=\"ds-step-label\">Calcular porciones para 80 personas</span></button>",
-      "css": ".ds-step{display:flex;align-items:flex-start;gap:11px;min-height:40px;padding:8px 6px;border:none;background:none;border-radius:8px;text-align:left;font-family:var(--font);cursor:pointer;transition:background .12s ease}.ds-step:hover{background:rgba(29,63,191,.06)}.ds-step:focus-visible{outline:2.5px solid var(--blue);outline-offset:2px}.ds-step-box{display:grid;place-items:center;width:22px;height:22px;border-radius:6px;border:2px solid var(--line-strong);background:var(--board);flex:none;transition:border-color .2s ease,background .2s ease}.ds-step-box svg{width:22px;height:22px;overflow:visible;fill:none;stroke:var(--green);stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:24;stroke-dashoffset:24;transition:stroke-dashoffset .32s var(--ease-out)}.ds-step.is-done .ds-step-box{border-color:var(--green);background:var(--green-soft)}.ds-step.is-done svg{stroke-dashoffset:0}.ds-step-label{font-size:14px;line-height:1.35;color:var(--ink)}.ds-step.is-done .ds-step-label{color:var(--muted);text-decoration:line-through;text-decoration-color:var(--line-strong)}"
-    },
-    {
-      "name": "Countdown",
-      "kind": "custom",
-      "refersTo": null,
-      "description": "Days-left box on the board, marker red.",
-      "html": "<div class=\"ds-countdown\"><strong>29</strong><span>días</span></div>",
-      "css": ".ds-countdown{display:inline-flex;flex-direction:column;align-items:center;min-width:84px;padding:8px 12px 10px;border-radius:12px;border:2px solid var(--red);color:var(--red);line-height:1;font-family:var(--font)}.ds-countdown strong{font-size:40px;font-weight:850;letter-spacing:-.04em;font-variant-numeric:tabular-nums}.ds-countdown span{margin-top:4px;font-size:12.5px;font-weight:750;text-transform:uppercase;letter-spacing:.06em}"
-    },
-    {
-      "name": "Board Column",
-      "kind": "card",
-      "refersTo": "kanban-column",
-      "description": "Column tray with red uppercase head over a blue rule.",
-      "html": "<div class=\"ds-col\"><h3 class=\"ds-col-head\">En curso <span>3</span></h3><div class=\"ds-col-item\">Definir el menú final</div><div class=\"ds-col-item\">Armar el cronograma</div></div>",
-      "css": ".ds-col{padding:12px;border-radius:14px;background:var(--frame-2);font-family:var(--font);width:260px}.ds-col-head{display:flex;justify-content:space-between;align-items:center;margin:0 0 10px;padding-bottom:6px;border-bottom:2px solid var(--blue);font-size:12.5px;font-weight:800;text-transform:uppercase;letter-spacing:.07em;color:var(--red)}.ds-col-head span{min-width:24px;height:22px;padding:0 7px;border-radius:999px;background:var(--board);color:var(--ink-2);font-size:12px;letter-spacing:0;display:grid;place-items:center;box-shadow:var(--shadow-sm)}.ds-col-item{margin-top:8px;padding:9px 10px;border-radius:8px;background:var(--board);border:1px solid var(--line);font-size:13.5px;font-weight:650;color:var(--ink)}"
-    },
-    {
-      "name": "Rail Navigation",
+      "name": "Riel de herramientas",
       "kind": "nav",
-      "refersTo": "nav-rail-item-active",
-      "description": "Desktop rail; the active item is a white magnet.",
-      "html": "<nav class=\"ds-rail\"><a class=\"ds-rail-item is-active\" href=\"#\">Inicio</a><a class=\"ds-rail-item\" href=\"#\">Actividades <b>14</b></a><a class=\"ds-rail-item\" href=\"#\">Equipo</a></nav>",
-      "css": ".ds-rail{display:flex;flex-direction:column;gap:2px;padding:14px;width:220px;background:var(--rail);font-family:var(--font)}.ds-rail-item{display:flex;align-items:center;padding:10px 12px;border-radius:10px;color:var(--rail-ink);font-size:14.5px;font-weight:600;text-decoration:none;transition:background .15s ease,color .15s ease}.ds-rail-item:hover{background:var(--rail-2);color:#fff}.ds-rail-item:focus-visible{outline:2.5px solid #fff;outline-offset:2px}.ds-rail-item.is-active{background:#fff;color:var(--blue);box-shadow:var(--magnet-shadow)}.ds-rail-item b{margin-left:auto;min-width:22px;height:22px;padding:0 7px;border-radius:999px;background:rgba(255,255,255,.12);color:#fff;font-size:12px;display:grid;place-items:center}"
+      "refersTo": "rail",
+      "description": "Navegación de herramientas del editor: columna azul de 56 px con botones de 44 px. La activa es de papel con icono azul. A 720 px o menos pasa a barra inferior horizontal.",
+      "html": "<nav class=\"ds-rail\" aria-label=\"Herramientas\"><span class=\"ds-rail-logo\"><span>P</span></span><button class=\"ds-rail-btn\" aria-label=\"Seleccionar\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M13.97 15.76a3 3 0 0 1 1.8-1.8l5.71-2.08a1 1 0 0 0-.1-1.8l-17-7a1 1 0 0 0-1.3 1.3l7 17a1 1 0 0 0 1.86-.04z\"/></svg></button><button class=\"ds-rail-btn ds-rail-on\" aria-pressed=\"true\" aria-label=\"Lápiz\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z\"/><path d=\"m15 5 4 4\"/></svg></button><button class=\"ds-rail-btn\" aria-label=\"Borrador\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M21 21H8a2 2 0 0 1-1.42-.587l-3.994-3.999a2 2 0 0 1 0-2.828l10-10a2 2 0 0 1 2.829 0l5.999 6a2 2 0 0 1 0 2.828L12.834 21\"/><path d=\"m5.082 11.09 8.828 8.828\"/></svg></button><button class=\"ds-rail-btn\" aria-label=\"Texto\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 4v16\"/><path d=\"M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2\"/><path d=\"M9 20h6\"/></svg></button><hr><button class=\"ds-rail-btn ds-rail-open\" aria-label=\"Ecuación\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M18 7V5a1 1 0 0 0-1-1H6.5a.5.5 0 0 0-.4.8l4.5 6a2 2 0 0 1 0 2.4l-4.5 6a.5.5 0 0 0 .4.8H17a1 1 0 0 0 1-1v-2\"/></svg></button></nav>",
+      "css": ".ds-rail { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; width: 56px; padding: 6px 0 8px; background: var(--blue, #18327E); } .ds-rail hr { width: 24px; margin: 6px 0; border: 0; border-top: 1px solid rgba(201, 211, 242, .3); } .ds-rail-logo { display: grid; place-items: center; width: 44px; height: 36px; margin-bottom: 6px; } .ds-rail-logo span { display: grid; place-items: center; width: 30px; height: 30px; border-radius: var(--r, 4px); background: linear-gradient(rgba(240, 100, 42, .55) 1px, transparent 1px) 0 4px / 10px 10px, linear-gradient(90deg, rgba(240, 100, 42, .55) 1px, transparent 1px) 4px 0 / 10px 10px, var(--paper, #FBFCFE); color: var(--blue, #18327E); font: 800 19px/1 var(--ui, 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif); } .ds-rail-btn { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: var(--r, 4px); background: none; color: var(--on-blue, #C9D3F2); cursor: pointer; transition: background .12s, color .12s; } .ds-rail-btn:hover { background: rgba(255, 255, 255, .12); color: #fff; } .ds-rail-btn.ds-rail-on { background: var(--paper, #FBFCFE); color: var(--blue, #18327E); } .ds-rail-btn.ds-rail-open { box-shadow: inset 0 0 0 1.5px var(--on-blue, #C9D3F2); color: #fff; } .ds-rail-btn:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }"
     },
     {
-      "name": "Chip",
+      "name": "Muestras de tinta",
       "kind": "chip",
-      "refersTo": "chip",
-      "description": "Selectable person or filter chip; selected gets the magnet shadow.",
-      "html": "<button class=\"ds-chip\">Rosa</button> <button class=\"ds-chip is-selected\">Ana</button>",
-      "css": ".ds-chip{display:inline-flex;align-items:center;min-height:34px;padding:0 12px;border-radius:999px;border:1px solid var(--line-strong);background:var(--board);font-family:var(--font);font-size:13.5px;font-weight:600;color:var(--ink-2);cursor:pointer;transition:border-color .15s ease,background .15s ease,color .15s ease}.ds-chip:hover{border-color:var(--blue)}.ds-chip:focus-visible{outline:2.5px solid var(--blue);outline-offset:2px}.ds-chip.is-selected{background:var(--blue-soft);border-color:var(--blue-line);color:var(--blue-ink);box-shadow:var(--magnet-shadow)}"
+      "refersTo": "tinta-negro",
+      "description": "Selector de tinta del usuario: discos de 20 px dentro de un área de 28 px (44 px en táctil). La elegida lleva un anillo interior azul de 2 px. Estos colores son contenido, no cromo.",
+      "html": "<div class=\"ds-swatches\" role=\"radiogroup\" aria-label=\"Tinta\"><button class=\"ds-swatch ds-swatch-on\" role=\"radio\" aria-checked=\"true\" aria-label=\"Negro\" style=\"--c:#10131A\"></button><button class=\"ds-swatch\" role=\"radio\" aria-checked=\"false\" aria-label=\"Azul\" style=\"--c:#1F3FBF\"></button><button class=\"ds-swatch\" role=\"radio\" aria-checked=\"false\" aria-label=\"Rojo\" style=\"--c:#D7263D\"></button><button class=\"ds-swatch\" role=\"radio\" aria-checked=\"false\" aria-label=\"Verde\" style=\"--c:#1B8A5A\"></button><button class=\"ds-swatch\" role=\"radio\" aria-checked=\"false\" aria-label=\"Naranja\" style=\"--c:#E8590C\"></button><button class=\"ds-swatch\" role=\"radio\" aria-checked=\"false\" aria-label=\"Violeta\" style=\"--c:#7B2CBF\"></button></div>",
+      "css": ".ds-swatches { display: flex; align-items: center; gap: 4px; } .ds-swatch { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: none; display: grid; place-items: center; cursor: pointer; } .ds-swatch::before { content: ''; width: 20px; height: 20px; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgba(16, 19, 26, .22); transition: transform .12s cubic-bezier(.2, .7, .2, 1); } .ds-swatch:hover::before { transform: scale(1.12); } .ds-swatch.ds-swatch-on { box-shadow: inset 0 0 0 2px var(--blue, #18327E); } .ds-swatch:focus-visible { outline: 2px solid var(--blue, #18327E); outline-offset: 2px; }"
+    },
+    {
+      "name": "Tarjeta de pizarra",
+      "kind": "card",
+      "refersTo": "tile",
+      "description": "Tarjeta de la biblioteca: miniatura 297:190 de la hoja, título y metadatos. Costura de 1 px, sin sombra; al pasar el cursor el borde pasa a azul.",
+      "html": "<a class=\"ds-tile\" href=\"#\"><span class=\"ds-tile-thumb\"></span><span class=\"ds-tile-title\">Cálculo II - Integrales impropias</span><span class=\"ds-tile-meta\">hace un momento <span class=\"ds-tag\">Compartida</span></span></a>",
+      "css": ".ds-tile { display: block; width: 232px; border: 1px solid var(--seam, #D9DEE8); border-radius: var(--r, 4px); background: var(--paper, #FBFCFE); color: var(--ink, #10131A); text-decoration: none; font-family: var(--ui, 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif); transition: border-color .12s; } .ds-tile:hover, .ds-tile:focus-visible { border-color: var(--blue, #18327E); } .ds-tile:focus-visible { outline: 2px solid var(--blue, #18327E); outline-offset: 2px; } .ds-tile-thumb { display: block; aspect-ratio: 297 / 190; border-bottom: 1px solid var(--seam, #D9DEE8); border-radius: 3px 3px 0 0; background: linear-gradient(rgba(240, 100, 42, .42) 1px, transparent 1px) 0 0 / 40px 40px, linear-gradient(90deg, rgba(240, 100, 42, .42) 1px, transparent 1px) 0 0 / 40px 40px, linear-gradient(rgba(240, 100, 42, .22) 1px, transparent 1px) 0 0 / 20px 20px, linear-gradient(90deg, rgba(240, 100, 42, .22) 1px, transparent 1px) 0 0 / 20px 20px, linear-gradient(rgba(240, 100, 42, .1) 1px, transparent 1px) 0 0 / 4px 4px, linear-gradient(90deg, rgba(240, 100, 42, .1) 1px, transparent 1px) 0 0 / 4px 4px, var(--paper, #FBFCFE); } .ds-tile-title { display: block; padding: 10px 12px 0; font-size: 14.5px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ds-tile-meta { display: flex; align-items: center; gap: 6px; padding: 2px 12px 10px; font-size: 12.5px; color: var(--mute, #5B6478); } .ds-tag { padding: 1px 6px; border: 1px solid var(--seam, #D9DEE8); border-radius: 3px; background: var(--n1, #F3F5F9); color: var(--n6, #2A3040); font-size: 11.5px; }"
+    },
+    {
+      "name": "Regla con pestañas",
+      "kind": "custom",
+      "refersTo": "ruler",
+      "description": "Firma del sistema. Aproximación en CSS de lo que el lienzo dibuja en la regla izquierda de 24 px: graduación en la tinta del rayado, pestaña de página llena (con contenido) o en contorno (en blanco), pestaña del renglón magnético y marca del puntero.",
+      "html": "<div class=\"ds-ruler\"><span class=\"ds-ruler-page\" style=\"top:0\">P1</span><span class=\"ds-ruler-line\" style=\"top:74px\">R3</span><span class=\"ds-ruler-ptr\" style=\"top:112px\"></span><span class=\"ds-ruler-page ds-ruler-blank\" style=\"top:160px\">P2</span></div>",
+      "css": ".ds-ruler { position: relative; width: 24px; height: 200px; border-right: 1px solid var(--seam, #D9DEE8); background: linear-gradient(var(--grid, #F0642A) 1px, transparent 1px) right 0 top 0 / 9px 40px no-repeat repeat-y, linear-gradient(rgba(240, 100, 42, .75) 1px, transparent 1px) right 0 top 0 / 6px 20px no-repeat repeat-y, linear-gradient(rgba(240, 100, 42, .5) 1px, transparent 1px) right 0 top 0 / 3px 4px no-repeat repeat-y, var(--paper, #FBFCFE); font: 500 9px/13px var(--mono, 'Atkinson Hyperlegible Mono', ui-monospace, monospace); } .ds-ruler > span { position: absolute; left: 0; width: 23px; padding-left: 3px; box-sizing: border-box; } .ds-ruler-page { height: 13px; background: var(--blue, #18327E); color: #fff; } .ds-ruler-page.ds-ruler-blank { background: var(--paper, #FBFCFE); color: var(--blue, #18327E); box-shadow: inset 0 0 0 1px var(--blue, #18327E); } .ds-ruler-line { height: 14px; background: var(--grid, #F0642A); color: var(--ink, #10131A); font-size: 10px; line-height: 14px; } .ds-ruler-ptr { height: 1px; padding: 0 !important; background: var(--blue, #18327E); }"
     }
   ],
   "narrative": {
-    "northStar": "La pizarra de turnos",
-    "overview": "The app is the office shift whiteboard. White enamel sits inside a blue-grey aluminum frame. Four markers write on it: blue for action and navigation, red for urgency and column headers, green for done, and ink black for everything else. People are round or pill-shaped color magnets with a short, real drop shadow. Activities move across columns (Pendiente, En curso, Hecho). Checking off a step draws a marker check stroke, and a finished activity jumps to Hecho.\n\nDensity is calm and operational, built mobile first for a thumb. The board is the hero object: a framed white panel with a marker tray under it, holding the event title, the countdown, team progress, the dashed \"tu imán\" zone with your own markable steps, and the three-column mini board. Around it, plain white cards on aluminum hold the supporting lists. There is one sans (Figtree) and no gradients, glass or blur anywhere in the build. Depth comes from physical objects (the frame, magnets) rather than floating UI.\n\nThe world rejects the generic dashboard of white KPI cards with a progress ring over cream and terracotta.",
+    "northStar": "Papel milimetrado",
+    "overview": "Pizarra es una hoja milimetrada viva: el rayado no decora, guía la mano. Todo el sistema sale de tres materiales de escritorio de ciencias: el papel casi blanco, la tinta azul del riel de herramientas y el naranja del rayado. La interfaz se comporta como el margen de un cuaderno técnico: reglas graduadas, costuras finas, cifras tabulares. El contenido del profesor (su tinta, sus objetos 3D, la hoja que eligió) es lo único que trae otros colores.\n\nLa densidad es de herramienta, no de escaparate: un riel de 56 px, una barra de 48 px, una tira de opciones y el resto es lienzo. Los controles miden 32 px con ratón y 44 px con dedo o stylus. No hay sombras ni elevación: las superficies se separan con costuras de 1 px y con pasos de la rampa de papel a tinta.\n\nEl movimiento es casi nulo. Hay un único gesto con autoría: al enderezar un renglón, los trazos se asientan sobre la raya en 180 ms y la raya se marca gruesa durante 700 ms. Lo demás son respuestas de estado de 120 a 180 ms (color al pasar el cursor, entrada de menús, paneles y avisos), y todo se anula con `prefers-reduced-motion`.",
     "keyCharacteristics": [
-      "Aluminum frame (#e8edf5) as the page, white enamel as every writing surface.",
-      "Four markers with fixed jobs: blue acts, red warns and heads columns, green finishes, ink reads.",
-      "People are magnets: colored dot plus name in a pill, with a short hard-edged drop shadow.",
-      "Column-based progress (Pendiente / En curso / Hecho) instead of rings or KPI tiles.",
-      "Marker-stroke check animation as the signature feedback.",
-      "A single sans, Figtree, at heavy display weights (750 to 850) with tabular numerals."
+      "Una sola rampa neutra de ocho pasos, de papel a tinta, con un matiz frío.",
+      "Dos colores de interfaz y solo dos: azul tinta y naranja del rayado.",
+      "Costuras de 1 px en lugar de sombras; radio de 4 px.",
+      "Atkinson Hyperlegible Next para la interfaz; Atkinson Hyperlegible Mono para reglas y medidas.",
+      "Reglas de 24 px que llevan el puntero, las páginas (P1, P2…) y el renglón magnético (R‹n›).",
+      "1 mm = 4 px a zoom 100 %: la unidad del rayado es también la unidad del papel estático de la interfaz.",
+      "Objetivos táctiles de 44 px en punteros gruesos; a 720 px o menos el riel baja a barra inferior y los menús son hojas inferiores."
     ],
     "rules": [
       {
-        "name": "The Four Markers Rule",
-        "body": "Blue acts, red warns or heads a column, green means done, ink reads. A marker never takes another marker's job. Blue is never a status, and green is never a call to action other than \"complete\".",
+        "name": "La Regla de la Cuarentena del Color",
+        "body": "El cromo de la interfaz usa solo el azul tinta y el naranja del rayado sobre la rampa de papel a tinta. Cualquier otro color en pantalla es tinta del usuario, un objeto 3D o una de dos excepciones con nombre: la hoja que elige el usuario y el rojo del láser. Las miniaturas (tarjetas de la biblioteca, arte de las plantillas) reproducen la pizarra y por eso pueden mostrar esos colores; nada más puede.",
         "section": "colors"
       },
       {
-        "name": "The Contrast-Adapted Red Rule",
-        "body": "Interface red is #d33a2c and its deep #b42d21. The brighter #E5483A belongs to the brand mark artwork only and never appears as text, border or fill in the UI.",
+        "name": "La Regla del Rayado Prestado",
+        "body": "Las reglas del margen son siempre de papel claro, pero sus marcas, el renglón activo y la pestaña R‹n› toman la tinta de rayado que eligió el usuario. El texto de la pestaña se elige por luminancia: tinta si el relleno es claro (luminancia relativa mayor que 0,18), blanco si es oscuro.",
         "section": "colors"
       },
       {
-        "name": "The Belongs-To-Me Rule",
-        "body": "Anything that belongs to the current person (their magnet, task cards, roster row, member card) shifts to the blue wash or is outlined in Marker Blue Line. Nothing else uses that treatment.",
+        "name": "La Regla del Nunca Rojo",
+        "body": "Ningún estado de la interfaz es rojo. Los errores y avisos van en naranja de texto sobre papel o naranja profundo sobre tinte; lo destructivo va en tinta sobre papel. El rojo que se ve es tinta del usuario o el láser.",
         "section": "colors"
       },
       {
-        "name": "The One Sans Rule",
-        "body": "Figtree is the only family. Add emphasis with weight (650, 750, 800), never with a second face.",
+        "name": "La Regla de la Cifra que Mide",
+        "body": "La mono se reserva para lo que se mide, se cuenta o se teclea como código, y solo en pesos 400 y 500, que son los únicos que se cargan. Nunca para títulos, botones ni prosa.",
         "section": "typography"
       },
       {
-        "name": "The Tabular Count Rule",
-        "body": "Every number that counts days, steps, money or people uses tabular numerals.",
+        "name": "La Regla del Peso antes que el Tamaño",
+        "body": "La jerarquía se marca con el peso (400, 560, 600, 650, 680) dentro de un rango corto de 12 a 22 px. No hay titulares grandes: el lienzo es lo grande.",
         "section": "typography"
       },
       {
-        "name": "The Real Magnet Rule",
-        "body": "The magnet shadow is short and tight (2 to 3px) because a magnet sits flush on enamel. Never blur it into a floating glow, and never give it to things that are not movable markers of state or identity.",
-        "section": "elevation"
+        "name": "La Regla del Objetivo que Crece",
+        "body": "En punteros gruesos la altura mínima de los controles pasa de 32 a 44 px (botones, campos, botones de icono, segmentos, chips, filas de menú). Las marcas dibujadas no crecen: la muestra de tinta sigue siendo un disco de 20 px, los puntos de grosor y las fichas de página conservan su tamaño, y lo que crece es el área que responde al toque.",
+        "section": "layout"
       },
       {
-        "name": "The One Frame Rule",
-        "body": "Only the home board wears the aluminum frame and tray. Other surfaces are plain cards.",
+        "name": "La Regla del Lienzo Manda",
+        "body": "Las herramientas viven ancladas a los bordes (riel, barra, tira). Sobre el lienzo solo flotan los dos grupos del HUD y, cuando se piden, un panel o un aviso.",
+        "section": "layout"
+      },
+      {
+        "name": "La Regla de la Costura",
+        "body": "Lo que se superpone se separa con una costura de 1 px, nunca con una sombra. Si una superficie necesita destacar más, sube el contraste del borde (de `seam` a `n4` a `n6`), no su elevación.",
         "section": "elevation"
       }
     ],
     "dos": [
-      "Do keep the page Aluminum Frame (#e8edf5) and every writing surface white enamel.",
-      "Do use Marker Red #d33a2c (and #b42d21 for text on the red wash) for all interface red. Keep #E5483A inside the brand mark artwork only.",
-      "Do represent people as magnets (colored dot plus name pill with the magnet shadow), and mark \"mine\" with the blue wash or a Marker Blue Line outline.",
-      "Do show progress as columns (Pendiente / En curso / Hecho) with red uppercase column heads over a 2px blue rule, and as flat 8 to 12px progress tracks.",
-      "Do give step completion the drawn green marker check (0.32s, out-expo).",
-      "Do use tabular numerals for every count, date distance and amount.",
-      "Do use dashed borders only to mean an open slot (\"tu imán\", empty columns, \"+N más\", the step editor)."
+      "Do construir cada superficie nueva con los pasos de la rampa (`paper`, `n1`, `n2`, `seam`, `n4`, `mute`, `n6`, `ink`) antes de pensar en color.",
+      "Do separar con costuras de 1 px y subir el contraste del borde (`seam`, `n4`, `n6`) cuando algo se superpone.",
+      "Do usar el azul tinta para lo que es herramienta, selección y foco, y el naranja para el rayado, el renglón activo, los errores y los avisos.",
+      "Do escribir medidas, recuentos, zoom y código en Atkinson Hyperlegible Mono a 400 o 500 con cifras tabulares.",
+      "Do dimensionar todo control con el objetivo táctil (32 px, 44 px en punteros gruesos) y dejar que crezca el área de toque, no la marca dibujada.",
+      "Do poner la acción destructiva al final, separada por espacio o por un separador, en tinta sobre papel que se invierte al pasar el cursor.",
+      "Do convertir menús y paneles en hojas inferiores y el riel en barra inferior a 720 px o menos.",
+      "Do respetar `prefers-reduced-motion` también en lo que se anima desde el lienzo.",
+      "Do regenerar los PNG del icono con `npm run icons` cada vez que cambie `public/icon.svg`."
     ],
     "donts": [
-      "Don't use gradients, glass or backdrop blur. The materials are enamel, aluminum and marker ink.",
-      "Don't add a second typeface. Figtree carries every role.",
-      "Don't build KPI tile rows or progress rings for the dashboard. The board and its columns are the progress display.",
-      "Don't blur the magnet shadow into a soft floating glow, or put the aluminum frame and tray on anything but the home board.",
-      "Don't use member or area data colors for UI chrome. They belong to dots, magnets and avatars.",
-      "Don't use Marker Blue for status or Marker Green for anything but completion."
+      "Don't introducir un tercer color de interfaz. Fuera del azul y el naranja, el color pertenece a la tinta del usuario, a los objetos 3D, a la hoja elegida o al láser.",
+      "Don't usar rojo para errores ni para acciones destructivas; el rojo es tinta del usuario o el puntero láser.",
+      "Don't usar sombras para elevar menús, diálogos, tarjetas o HUD; `box-shadow` solo dibuja anillos interiores de selección.",
+      "Don't redondear contenedores o controles más allá de 4 px; el círculo es para muestras de tinta, puntos de grosor y el interruptor.",
+      "Don't usar el naranja `grid` como color de texto sobre papel; para texto existen `grid-text` y `grid-deep`.",
+      "Don't usar la mono para títulos, botones o prosa, ni en pesos distintos de 400 y 500.",
+      "Don't añadir animaciones decorativas: el único gesto con autoría es el asiento de 180 ms de la escritura sobre la raya; lo demás son respuestas de estado de 180 ms o menos.",
+      "Don't editar a mano los PNG de `public/` o de `android/`: se derivan del SVG."
     ]
   }
 }

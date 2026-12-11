@@ -6,51 +6,63 @@
 
 web
 
+## Stack
+
+delegated: React + TypeScript + Vite como app web instalable (PWA), empaquetada para Android con Capacitor (una sola base de código). Three.js para 3D, MathJax (salida SVG, para que las ecuaciones se dibujen en el lienzo y salgan en el PDF) para LaTeX, jsPDF para PDF. Servidor propio: Node (Express) + SQLite (`node:sqlite`): cuentas con Google o código por correo (Resend), carpetas, pizarras, compartir y panel /admin. Escritura a mano → LaTeX con la API de Claude desde el servidor, con tope mensual de gasto por cuenta (sin clave, el resto funciona). Desplegado en Render con el dominio juntay.pe.
+
 ## Users
-Equipos de trabajo de una empresa que organizan eventos internos (desayunos, aniversarios, paseos). El primero fue Al Fin Desayuno: ~16 personas para 80 invitados. Lo usan sobre todo desde el celular, en ratos cortos entre otras tareas: entrar, ver qué les toca, marcar un paso, ver cómo va el equipo y salir. Una o dos personas coordinan y miran el panorama completo desde la computadora.
+
+Primero: el profesor de ciencias (matemáticas, física, química) que explica escribiendo, en clase presencial con proyector o tableta, o en clase en línea. Escribe con stylus, dedo o ratón, y hoy su escritura se tuerce, pierde el renglón y la separación.
+
+También, como modos de la misma pizarra: estudiantes que toman apuntes y los comparten, conferencistas que presentan, artistas que enseñan a dibujar y diseñadores que muestran un diseño 2D o 3D.
 
 ## Product Purpose
-Juntay (antes Juntada y "Al Fin Desayuno"): que cada equipo llegue al día de su evento con todo resuelto: acuerdos tomados, actividades repartidas con checklist, responsables claros y la caja cuadrada. El éxito es que nadie tenga que preguntar "¿qué falta?" por chat: la app lo responde, y que la gente vuelva a abrirla por gusto porque ver el avance del equipo motiva.
 
-## Giro: finanzas primero (3-dic-2026)
-Las finanzas personales pasan a ser el producto principal; los eventos del grupo y la calculadora son un botón más. Decidido con el dueño:
-- La portada de quien entró es **Mis finanzas** (`/`): pestañas Inicio, Gastos, Ingresos, Panel e Inversiones. Inicio muestra el mes de un vistazo, lo que falta revisar, cómo anotar (foto, PDF, a mano, correos) y los últimos movimientos; abajo, «También en Juntay» lleva a Eventos (`#/eventos`) y Calculadora (`#/calculadora`). La dirección de antes, `/finanzas#/…`, redirige a `/#/…`.
-- Se mantiene el servidor en Node (Express + SQLite) con sus conexiones: Google, Resend (envío y recepción), Claude y Render. No se reescribe en Python.
-- Los correos de pagos llegan por reenvío (regla + importación de los últimos 2 meses). Leer el buzón por OAuth queda para después: Gmail exige verificar el permiso restringido y una evaluación de seguridad anual; Outlook es más simple y puede ir antes.
-- Android: envolver la misma web (TWA) para Play Store, sin React Native.
-- Sigue: ordenar el servidor en módulos, cuentas y tarjetas como sección propia, lectores por banco (BCP, Interbank, BBVA, Yape, Plin) antes de usar Claude, y exportar o borrar todos los datos.
+Una sola pizarra que sustituya la mezcla actual de apps, iPad y Paint. Éxito: un profesor dicta una clase entera de matemáticas con ecuaciones rectas y legibles, coloca un sólido o una superficie 3D en la misma pizarra, y al terminar comparte el archivo o la carpeta con su grupo y lo exporta a PDF o LaTeX.
 
 ## Positioning
-No es un gestor de proyectos genérico: cada evento es su propio tablero, con cuenta regresiva, hecho para un equipo pequeño que se conoce. Cada cambio queda firmado con el nombre de quien lo hizo y se ve en vivo en los celulares de todos.
+
+La pizarra corrige la mano en vez de exigir buena mano: endereza el renglón y mantiene la separación mientras se escribe, y convierte lo escrito en LaTeX. Los objetos 3D viven dentro de la misma superficie 2D, no en otra app.
 
 ## Operating Context
-- Varios eventos (confirmado 27-oct-2026): cada uno con su base, su código y su equipo; la persona ve "Tus eventos" y entra a cada pizarra.
-- Ingreso con Google + código del evento (confirmado); sin Google configurado, con el nombre.
-- Celular primero (confirmado); PWA instalable en Android, funciona con mala señal mostrando lo último guardado.
-- La cuenta se liga a un imán del evento la primera vez ("¿Quién eres?"); ese nombre firma sus cambios.
-- Reuniones del equipo por videollamada; coordinación diaria por chat.
+
+- Clase en vivo: la pizarra se proyecta o se comparte por pantalla; el profesor necesita puntero láser, páginas y fondo de renglones o cuadrícula.
+- Tableta Android con stylus, portátil con ratón, o teléfono con dedo.
+- Después de clase: los apuntes se organizan en carpetas por materia y se comparten por cuenta (correo) con permiso de ver o editar.
+- Salidas: PDF del apunte original, documento LaTeX, imagen PNG y archivo `.pizarra`.
 
 ## Capabilities and Constraints
-- Módulos: Inicio, Actividades (por área, prioridad, fecha, responsables, checklist), Acuerdos (propuesto → acordado → cumplido), Equipo, Presupuesto (ingresos/gastos, cobrado/pagado, en soles PEN), Ajustes (datos del evento, respaldo JSON, reinicio demo).
-- Amigo secreto (22-nov-2026): una actividad más de cada evento. Reglas (monto, fecha y lugar de entrega, endulzadas), cada quien se apunta y deja su lista de deseos, sorteo en una sola ronda con excepciones, papelito privado, mensajes anónimos en ambos sentidos, apuesta de quién te regala y revelación el día de la entrega. Las parejas no viajan en /bootstrap ni en el respaldo, y ni quien organiza las ve antes de revelar.
-- Sincronización en vivo por SSE; registro de actividad con autor.
-- Stack existente: React 19 + Vite + vite-plugin-pwa; API Express + SQLite (node:sqlite).
-- Idioma: español (Perú).
-- Pendiente (no decidido): cuentas/PIN, notificaciones push, comentarios y adjuntos, plan de mesas, despliegue en la nube.
+
+- Lienzo infinito 2D con lápiz sensible a presión, resaltador, borrador, formas, texto, selección, deshacer/rehacer.
+- Modos: Clase, Matemáticas, Arte, Diseño. Cambian herramientas y fondo, no el archivo.
+- Matemáticas: renglón magnético (endereza y alinea la escritura), ecuaciones LaTeX tecleadas, escritura a mano → LaTeX con IA.
+- 3D: sólidos básicos, superficies z = f(x, y) y modelos importados (GLB, OBJ, STL) colocados sobre la pizarra y orbitables.
+- Cuentas (Google en la web; código por correo en la web y en Android, sin contraseñas), carpetas y compartir por correo con rol de lector o editor. Compartir solo cuenta para correos comprobados.
+- Funciona sin conexión y sin cuenta; la cuenta añade sincronización y compartir.
+- Lectura de letra con IA: tope mensual en dólares por plan (`PLANS` en `server/usage.js`); los planes se asignan desde /admin, todavía sin cobro.
+- No decidido: colaboración simultánea en tiempo real, precios y cobro, publicación en Google Play.
 
 ## Brand Commitments
-- Nombre: "Juntay" (decidido 22-nov-2026; antes "Juntada", que se pensó para Argentina y Uruguay y cuyo dominio .app es de otra app). Se pronuncia jun-TAY: «juntar» con el sufijo quechua -y de invitación; en quechua *hunt'ay* es completar, cumplir. Mercado: Perú, Colombia, Ecuador, Bolivia, Chile y Venezuela. "Al Fin Desayuno" es un evento dentro de la app. Tono profesional pero cálido, de equipo de empresa.
-- Dominio: juntay.pe (desde 24-nov-2026). La dirección vieja de Render (alfin-desayuno.onrender.com) redirige ahí.
-- No usar la identidad de ninguna marca corporativa externa.
+
+- Nombre: **Juntay** (desde el 11-dic-2026; la pizarra se desarrolló como «Pizarra»). Dominio juntay.pe. Se pronuncia jun-TAY: «juntar» con el sufijo quechua -y de invitación; en quechua *hunt'ay* es completar, cumplir. Logo de bloques (`logo/`).
+- Interfaz en español (Perú).
+
+## Historia
+
+Hasta el 11-dic-2026 Juntay era una app de eventos en equipo y finanzas personales. Se apagó por costos (lectura de correos con IA, verificación de Gmail, pasarela de pago) y quedó archivada en la rama `juntay-eventos-finanzas` (etiqueta `archivo-eventos-finanzas`). Las cuentas de esa app siguen sirviendo para entrar; sus datos de eventos y finanzas quedan en el disco sin usarse.
 
 ## Evidence on Hand
-- Datos de ejemplo en `server/seed.js` (nombres, montos y fechas ficticios).
-- Capturas de la versión anterior en `docs/screenshots/`.
-- No hay testimonios, métricas reales ni logos de cliente; no inventarlos.
+
+Ninguna todavía: no hay usuarios, testimonios, métricas ni logotipo. No inventar ninguno.
 
 ## Product Principles
-1. Lo mío primero: al abrir, cada persona ve en segundos qué le toca hoy.
-2. El avance se siente: cada paso marcado tiene respuesta visible y suma al equipo.
-3. Confianza por transparencia: cifras claras, quién hizo qué y cuándo.
-4. Un pulgar basta: las acciones frecuentes se hacen en un toque desde el celular.
-5. Calma en los números, calidez en los detalles.
+
+1. La pizarra corrige la mano; el usuario no debería pelear con el lápiz.
+2. Una superficie, varios oficios: los modos cambian las herramientas, nunca el documento.
+3. El apunte es del usuario: sale completo a PDF, LaTeX o archivo, y funciona sin cuenta.
+4. Compartir es dar acceso a un archivo o carpeta, no enviar copias.
+5. El lienzo manda: la interfaz ocupa lo mínimo durante la clase.
+
+## Accessibility & Inclusion
+
+Uso con stylus, dedo, ratón y teclado. Legible proyectado en un aula (contraste alto, trazos gruesos disponibles). Objetivos táctiles de al menos 44 px.

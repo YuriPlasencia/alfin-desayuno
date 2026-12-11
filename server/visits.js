@@ -1,5 +1,5 @@
 import crypto from 'node:crypto'
-import { nowIso } from './db.js'
+import { nowIso } from './util.js'
 import { pdb } from './platform.js'
 
 /*
@@ -74,9 +74,12 @@ function regionOf(acceptLanguage) {
   return match ? match[1].toUpperCase() : ''
 }
 
-// Las direcciones de eventos se agrupan para no exponer el enlace de cada uno.
+// Las direcciones de los eventos de la app anterior se agrupan para no exponer el enlace de cada uno.
 export function pageOf(path) {
   if (/^\/e\/[^/]+/.test(path)) return '/e/(evento)'
+  // Cada pizarra y cada carpeta se agrupan: su enlace no se muestra en el panel.
+  if (/^\/b\/[^/]+/.test(path)) return '/b/(pizarra)'
+  if (/^\/c\/[^/]+/.test(path)) return '/c/(carpeta)'
   return path
 }
 
@@ -160,18 +163,18 @@ export function visitsSummary(days) {
     visitors: one('SELECT COUNT(DISTINCT visitor) n FROM visits WHERE at >= ?', since).n,
     views: one('SELECT COUNT(*) n FROM visits WHERE at >= ?', since).n,
     signups: one('SELECT COUNT(*) n FROM users WHERE created_at >= ?', since).n,
-    events: one('SELECT COUNT(*) n FROM events WHERE created_at >= ?', since).n,
+    boards: one('SELECT COUNT(*) n FROM boards WHERE created >= ?', Date.parse(since)).n,
     people: one('SELECT COUNT(*) n FROM users').n,
     withEmail: one("SELECT COUNT(*) n FROM users WHERE email <> ''").n,
     news: one('SELECT COUNT(*) n FROM users WHERE news_opt_in = 1').n,
     trackingSince: one('SELECT MIN(at) at FROM visits').at || '',
   }
 
-  // Embudo: navegadores que visitaron → que terminaron con cuenta → cuya cuenta creó un evento.
+  // Embudo: navegadores que visitaron → que terminaron con cuenta → cuya cuenta guardó una pizarra.
   const funnel = one(
     `SELECT COUNT(DISTINCT v.visitor) visitors,
             COUNT(DISTINCT CASE WHEN v.user_id IS NOT NULL THEN v.visitor END) registered,
-            COUNT(DISTINCT CASE WHEN EXISTS (SELECT 1 FROM events e WHERE e.created_by = v.user_id) THEN v.visitor END) created
+            COUNT(DISTINCT CASE WHEN EXISTS (SELECT 1 FROM boards b WHERE b.owner_id = v.user_id) THEN v.visitor END) created
        FROM visits v WHERE v.at >= ?`,
     since,
   )

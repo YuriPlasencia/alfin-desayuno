@@ -76,7 +76,7 @@
 <main id="app">
   <form class="card login" id="login">
     <h1>Juntay <span>·</span> Administración</h1>
-    <p class="muted">Visitas, personas activas, ingreso, eventos, lecturas con Claude e historial de Juntay.</p>
+    <p class="muted">Visitas, personas activas, ingreso, pizarras, lectura de letra con Claude e historial de Juntay.</p>
     <label>Clave de administración<br><input id="key" type="password" autocomplete="current-password" style="width:100%"></label>
     <div><button class="primary" type="submit">Entrar</button></div>
     <p class="msg" id="msg"></p>
@@ -219,14 +219,14 @@
   function peopleTable() {
     const q = search.trim().toLowerCase()
     const rows = data.people
-      .filter((p) => !q || (p.name + ' ' + p.email + ' ' + p.source + ' ' + p.event_names).toLowerCase().includes(q))
+      .filter((p) => !q || (p.name + ' ' + p.email + ' ' + p.source).toLowerCase().includes(q))
       .sort((a, b) => {
         const va = a[sort.col], vb = b[sort.col]
         return (typeof va === 'number' ? va - vb : String(va).localeCompare(String(vb))) * sort.dir
       })
     const cols = [
       ['name', 'Nombre'], ['email', 'Correo'], ['source', 'Llegó desde', 'hide-sm'], ['first', 'Primera vez'],
-      ['last_activity', 'Última actividad', 'hide-sm'], ['events', 'Eventos', 'num'], ['actions', 'Acciones', 'num hide-sm'], ['news', 'Novedades', 'hide-sm'],
+      ['last_activity', 'Última actividad', 'hide-sm'], ['boards', 'Pizarras', 'num'], ['actions', 'Acciones', 'num hide-sm'], ['news', 'Novedades', 'hide-sm'],
       ['plan', 'Plan'], ['month_cost', 'IA este mes', 'num'],
     ]
     const head = el('tr', {}, cols.map(([c, label, cls]) => el('th', {
@@ -238,7 +238,7 @@
           el('td', {}, p.name || '—'), el('td', {}, p.email || el('span', { class: 'muted' }, 'sin correo')),
           el('td', { class: 'hide-sm' }, p.source || el('span', { class: 'muted' }, 'antes del registro')),
           el('td', { class: 'nowrap' }, dateOnly(p.first)), el('td', { class: 'nowrap hide-sm' }, dateTime(p.last_activity)),
-          el('td', { class: 'num' }, fmt(p.events)), el('td', { class: 'num hide-sm' }, fmt(p.actions)), el('td', { class: 'hide-sm' }, p.news),
+          el('td', { class: 'num' }, fmt(p.boards)), el('td', { class: 'num hide-sm' }, fmt(p.actions)), el('td', { class: 'hide-sm' }, p.news),
           el('td', {}, planSelect(p), p.plan_until ? el('div', { class: 'muted small' }, 'hasta ' + dateOnly(p.plan_until)) : null),
           el('td', { class: 'num' }, p.month_cost >= p.cap ? el('span', { class: 'pill over' }, usd(p.month_cost) + ' de ' + usd(p.cap)) : usd(p.month_cost) + ' de ' + usd(p.cap))))
       : [el('tr', {}, el('td', { colspan: cols.length, class: 'empty' }, 'Nadie coincide con la búsqueda.'))]
@@ -266,21 +266,7 @@
   let peopleBox = null
   function renderPeople() { if (peopleBox) peopleBox.replaceChildren(peopleTable()) }
 
-  // Lecturas de boletas y constancias: quién leyó, cuánto consumió y cuánto lleva cada persona.
-  // Pagos de planes recibidos por Culqi.
-  function paymentsSection() {
-    const rows = data.payments || []
-    if (!rows.length) return null
-    return el('section', { class: 'card' },
-      el('h2', {}, 'Pagos de planes'),
-      el('p', { class: 'muted small' }, 'Los últimos ' + fmt(rows.length) + ' cobros hechos con Culqi. El monto es lo cobrado, antes de la comisión.'),
-      el('div', { class: 'scroll' }, el('table', {},
-        el('thead', {}, el('tr', {}, el('th', {}, 'Fecha'), el('th', {}, 'Correo'), el('th', {}, 'Plan'), el('th', {}, 'Periodo'), el('th', {}, 'Medio'), el('th', { class: 'num' }, 'Monto'), el('th', {}, 'Vale hasta'), el('th', { class: 'hide-sm' }, 'Cargo'))),
-        el('tbody', {}, rows.map((p) => el('tr', {},
-          el('td', { class: 'nowrap' }, dateTime(p.created_at)), el('td', {}, p.user_email || '—'), el('td', {}, p.plan), el('td', {}, p.period === 'anio' ? '1 año' : '1 mes'),
-          el('td', {}, p.method), el('td', { class: 'num' }, 'S/ ' + (p.amount_cents / 100).toFixed(2)), el('td', { class: 'nowrap' }, dateOnly(p.plan_until)), el('td', { class: 'hide-sm' }, p.charge_id)))))))
-  }
-
+  // Lectura de letra a mano con Claude: quién leyó, cuánto consumió y cuánto lleva cada persona.
   function usageSection() {
     const a = data.ai
     if (!a) return null
@@ -289,26 +275,26 @@
     const rows = a.users
     const table = rows.length
       ? el('div', { class: 'scroll' }, el('table', {},
-          el('thead', {}, el('tr', {}, el('th', {}, 'Nombre'), el('th', {}, 'Correo'), el('th', { class: 'num' }, 'Fotos leídas'),
-            el('th', { class: 'num hide-sm' }, 'Constancias'), el('th', { class: 'num hide-sm' }, 'Boletas'), el('th', { class: 'num' }, 'Con Claude'),
+          el('thead', {}, el('tr', {}, el('th', {}, 'Nombre'), el('th', {}, 'Correo'), el('th', { class: 'num' }, 'Lecturas'),
+            el('th', { class: 'num hide-sm' }, 'De letra'), el('th', { class: 'num' }, 'Con Claude'),
             el('th', { class: 'num' }, 'Gratis que le quedan'), el('th', { class: 'num hide-sm' }, 'En el periodo'), el('th', { class: 'num hide-sm' }, 'Tokens'),
             el('th', { class: 'num' }, 'Costo'), el('th', { class: 'hide-sm' }, 'Última lectura'))),
           el('tbody', {}, rows.map((u) => el('tr', {},
             el('td', {}, u.name || '—'), el('td', {}, u.email || el('span', { class: 'muted' }, 'sin correo')),
             el('td', { class: 'num' }, el('b', {}, fmt(u.reads))),
-            el('td', { class: 'num hide-sm' }, fmt(u.proofs)), el('td', { class: 'num hide-sm' }, fmt(u.receipts)),
+            el('td', { class: 'num hide-sm' }, fmt(u.latex)),
             el('td', { class: 'num' }, fmt(u.ia)),
             el('td', { class: 'num' }, u.over ? el('span', { class: 'pill over' }, 'Pasó por ' + fmt(u.over)) : u.left <= a.free * 0.1 ? el('span', { class: 'pill near' }, fmt(u.left)) : fmt(u.left)),
             el('td', { class: 'num hide-sm' }, fmt(u.recent)), el('td', { class: 'num hide-sm' }, fmt(u.tokens)),
             el('td', { class: 'num' }, usd(u.cost)), el('td', { class: 'nowrap hide-sm' }, dateTime(u.last)))))))
-      : el('p', { class: 'empty' }, 'Todavía nadie subió una boleta o constancia.')
+      : el('p', { class: 'empty' }, 'Todavía nadie pasó su letra a LaTeX.')
     return el('section', { class: 'card' },
       el('div', { class: 'bar' }, el('h2', {}, 'Lecturas y consumo de Claude'),
         el('button', { onclick: () => download('lecturas') }, 'Descargar lecturas')),
       a.enabled ? null : el('p', { class: 'note' }, 'Falta ANTHROPIC_API_KEY: todas las lecturas se hacen con el OCR y no consumen tokens.'),
       life.since
         ? el('p', { class: 'muted small' }, 'Se registran desde el ' + dateTime(life.since) + '. En total: ' + fmt(life.ia) + ' lecturas con Claude, ' + fmt(life.input + life.output) + ' tokens, ' + usd(life.cost) + '. El costo es un estimado con el precio de lista del modelo.')
-        : el('p', { class: 'muted small' }, 'Cada boleta, constancia o cotización que alguien suba aparecerá aquí, con sus tokens y su costo.'),
+        : el('p', { class: 'muted small' }, 'Cada lectura de letra a mano (Pasar a LaTeX o exportar a LaTeX) aparecerá aquí, con sus tokens y su costo.'),
       el('div', { class: 'tiles' },
         tile('Lecturas', fmt(t.reads), fmt(t.ia) + ' con Claude · ' + fmt(t.ocr) + ' con OCR' + (t.failed ? ' · ' + fmt(t.failed) + ' sin lectura' : '')),
         tile('Tokens', fmt(t.input + t.output), fmt(t.input) + ' de entrada · ' + fmt(t.output) + ' de salida'),
@@ -319,12 +305,12 @@
         el('div', { class: 'legend' }, el('span', {}, el('i', { style: 'background:var(--series-a)' }), 'Con Claude'), el('span', {}, el('i', { style: 'background:var(--series-b)' }), 'Con OCR (respaldo)'))),
       el('div', { id: 'reads' }),
       el('div', { class: 'grid' },
-        el('div', { class: 'sub' }, el('h2', {}, 'Qué se lee'), el('p', { class: 'muted small' }, 'Constancias y cotizaciones vienen de los eventos; las boletas, de Mis finanzas.'), rank(a.kinds, 'label', 'reads', (r) => '· ' + usd(r.cost))),
+        el('div', { class: 'sub' }, el('h2', {}, 'Qué se lee'), el('p', { class: 'muted small' }, 'Las filas «app anterior» son de eventos y finanzas, antes del cambio a pizarras.'), rank(a.kinds, 'label', 'reads', (r) => '· ' + usd(r.cost))),
         el('div', { class: 'sub' }, el('h2', {}, 'Cuando Claude no pudo'),
           el('p', { class: 'muted small' }, 'Llamadas a Claude que fallaron o no sirvieron; esas lecturas las hizo el OCR.'),
           a.claudeErrors.length ? rank(a.claudeErrors, 'label', 'n') : el('p', { class: 'empty' }, 'Sin fallas en el periodo.'))),
-      el('h2', {}, 'Fotos leídas por persona'),
-      el('p', { class: 'muted small' }, 'Fotos y PDF leídos de cada persona desde el inicio: constancias y cotizaciones de sus eventos, y boletas de Mis finanzas. El tope de consumo de cada mes lo fija el plan de la persona (se cambia en la tabla Personas); al llegar al tope ya no se leen sus correos con IA.'),
+      el('h2', {}, 'Lecturas por persona'),
+      el('p', { class: 'muted small' }, 'Lecturas de cada persona desde el inicio. El tope de consumo de cada mes lo fija el plan de la persona (se cambia en la tabla Personas); al llegar al tope ya no se lee su letra hasta el mes siguiente.'),
       table)
   }
 
@@ -342,7 +328,7 @@
         tile('Últimos 7 días', fmt(t.week), pct(t.week, t.people) + ' de todas las cuentas'),
         tile('Últimos 30 días', fmt(t.month), pct(t.month, t.people) + ' de todas las cuentas'),
         tile('Volvieron', fmt(t.returning), 'activas en el periodo, con cuenta de antes'),
-        tile('Cambiaron algo', fmt(t.editors), 'en un evento, en el periodo')),
+        tile('Cambiaron algo', fmt(t.editors), 'guardaron una pizarra suya en el periodo')),
       el('div', { class: 'bar' }, el('h2', {}, 'Por día'),
         el('div', { class: 'legend' }, el('span', {}, el('i', { style: 'background:var(--series-a)' }), 'Activas'), el('span', {}, el('i', { style: 'background:var(--series-b)' }), 'Cuentas nuevas'))),
       el('div', { id: 'active' }),
@@ -405,36 +391,33 @@
       stuck)
   }
 
-  // ---------- Eventos ----------
-  function eventsSection() {
-    const e = data.events
+  // ---------- Pizarras ----------
+  function boardsSection() {
+    const e = data.boards
     if (!e) return null
     const t = e.totals
+    const kb = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB')
     const table = e.rows.length
       ? el('div', { class: 'scroll' }, el('table', {},
-          el('thead', {}, el('tr', {}, el('th', {}, 'Evento'), el('th', { class: 'hide-sm' }, 'Organiza'), el('th', { class: 'num' }, 'Equipo'),
-            el('th', { class: 'num' }, 'Actividades hechas'), el('th', { class: 'num' }, 'Cambios'), el('th', { class: 'num hide-sm' }, 'Quiénes'),
-            el('th', { class: 'num hide-sm' }, 'Fotos leídas'), el('th', {}, 'Último cambio'), el('th', { class: 'hide-sm' }, 'Qué usan'))),
+          el('thead', {}, el('tr', {}, el('th', {}, 'Pizarra'), el('th', { class: 'hide-sm' }, 'Dueño'), el('th', { class: 'num' }, 'Guardados'),
+            el('th', { class: 'num hide-sm' }, 'Compartida con'), el('th', { class: 'num hide-sm' }, 'Tamaño'), el('th', {}, 'Último cambio'))),
           el('tbody', {}, e.rows.map((r) => el('tr', {},
-            el('td', {}, el('b', {}, r.name), el('br'), el('span', { class: 'muted small' }, [r.category, r.type, r.date ? 'para el ' + dateOnly(r.date + 'T12:00:00') : ''].filter(Boolean).join(' · '))),
-            el('td', { class: 'hide-sm' }, r.organizer || '—'),
-            el('td', { class: 'num' }, fmt(r.people), el('br'), el('span', { class: 'muted small' }, fmt(r.accounts) + ' con cuenta')),
-            el('td', { class: 'num' }, r.tasks ? fmt(r.tasksDone) + ' de ' + fmt(r.tasks) : '—'),
-            el('td', { class: 'num' }, fmt(r.changes), el('br'), r.changesWeek ? el('span', { class: 'badge live' }, fmt(r.changesWeek) + ' esta semana') : el('span', { class: 'muted small' }, 'nada esta semana')),
-            el('td', { class: 'num hide-sm' }, fmt(r.editors)),
-            el('td', { class: 'num hide-sm' }, fmt(r.reads)),
-            el('td', { class: 'nowrap' }, r.last ? dateTime(r.last) : el('span', { class: 'muted' }, 'sin cambios')),
-            el('td', { class: 'hide-sm small' }, r.parts.join(', ') || el('span', { class: 'muted' }, '—')))))))
-      : el('p', { class: 'empty' }, 'Todavía no hay eventos.')
+            el('td', {}, el('b', {}, r.title), r.link ? el('span', { class: 'muted small' }, ' · con enlace') : null),
+            el('td', { class: 'hide-sm' }, r.owner || '—'),
+            el('td', { class: 'num' }, fmt(r.rev)),
+            el('td', { class: 'num hide-sm' }, fmt(r.shares)),
+            el('td', { class: 'num hide-sm' }, kb(r.size)),
+            el('td', { class: 'nowrap' }, dateTime(new Date(r.updated).toISOString())))))))
+      : el('p', { class: 'empty' }, 'Todavía nadie guardó una pizarra en su cuenta.')
     return el('section', { class: 'card' },
-      el('h2', {}, 'Uso por evento'),
-      el('p', { class: 'muted small' }, 'Cambios: todo lo que el equipo agregó, marcó o editó en el periodo. «Quiénes» cuenta a las personas distintas que hicieron esos cambios.'),
+      el('h2', {}, 'Pizarras'),
+      el('p', { class: 'muted small' }, 'Solo las guardadas en una cuenta: las de quien usa Juntay sin cuenta viven en su dispositivo y no llegan aquí.'),
       el('div', { class: 'tiles' },
-        tile('Eventos', fmt(t.events)),
-        tile('Vivos esta semana', fmt(t.alive), pct(t.alive, t.events) + ' con cambios en 7 días'),
-        tile('Con cambios en el periodo', fmt(t.activeInPeriod)),
-        tile('Cambios en el periodo', fmt(t.changes))),
-      el('div', { class: 'sub' }, el('h2', {}, 'Qué partes se usan'), el('p', { class: 'muted small' }, 'Cambios en el periodo, sumando todos los eventos.'), rank(e.parts, 'label', 'n')),
+        tile('Pizarras', fmt(t.boards), fmt(t.owners) + ' personas con pizarras'),
+        tile('Creadas en el periodo', fmt(t.created)),
+        tile('Con cambios en el periodo', fmt(t.edited), fmt(t.editorsPeriod) + ' personas'),
+        tile('Compartidas', fmt(t.shares), fmt(t.links) + ' con enlace · ' + fmt(t.folders) + ' carpetas propias')),
+      el('div', { class: 'sub' }, el('h2', {}, 'Últimas con cambios')),
       table)
   }
 
@@ -457,7 +440,7 @@
         tile('Visitantes', fmt(t.visitors), 'navegadores distintos'),
         tile('Páginas vistas', fmt(t.views)),
         tile('Registros', fmt(t.signups), 'cuentas nuevas en el periodo'),
-        tile('Eventos creados', fmt(t.events)),
+        tile('Pizarras creadas', fmt(t.boards)),
         tile('Personas en total', fmt(t.people), fmt(t.withEmail) + ' con correo · ' + fmt(t.news) + ' aceptan novedades')),
       el('section', { class: 'card' },
         el('div', { class: 'bar' }, el('h2', {}, 'Por día'),
@@ -465,14 +448,13 @@
         el('div', { id: 'trend' })),
       activeSection(),
       loginSection(),
-      eventsSection(),
+      boardsSection(),
       usageSection(),
-      paymentsSection(),
       el('div', { class: 'grid' },
         el('section', { class: 'card' }, el('h2', {}, 'Embudo'),
-          el('p', { class: 'muted small' }, 'Navegadores que visitaron, cuántos terminaron con cuenta y cuántos crearon un evento.'),
+          el('p', { class: 'muted small' }, 'Navegadores que visitaron, cuántos terminaron con cuenta y cuántos guardaron una pizarra en ella.'),
           (() => { const u = rank([
-            { label: 'Visitaron', n: f.visitors }, { label: 'Tienen cuenta', n: f.registered }, { label: 'Crearon un evento', n: f.created },
+            { label: 'Visitaron', n: f.visitors }, { label: 'Tienen cuenta', n: f.registered }, { label: 'Guardaron una pizarra', n: f.created },
           ], 'label', 'n', (r) => '· ' + pct(r.n, f.visitors)); u.classList.add('funnel'); return u })()),
         el('section', { class: 'card' }, el('h2', {}, 'De dónde llegan'),
           el('p', { class: 'muted small' }, 'Visitantes por su primera fuente, y qué parte terminó con cuenta. «Directo» incluye enlaces abiertos desde WhatsApp.'),
@@ -484,7 +466,7 @@
       el('section', { class: 'card' },
         el('div', { class: 'bar' }, el('h2', {}, 'Personas'),
           el('div', { class: 'row' },
-            el('input', { type: 'search', placeholder: 'Buscar nombre, correo, evento…', value: search, oninput: (e) => { search = e.target.value; renderPeople() } }),
+            el('input', { type: 'search', placeholder: 'Buscar nombre, correo, fuente…', value: search, oninput: (e) => { search = e.target.value; renderPeople() } }),
             el('button', { onclick: () => download('personas') }, 'Descargar personas'))),
         peopleBox),
       el('section', { class: 'card' },
@@ -495,7 +477,7 @@
         data.recent.length
           ? el('div', { class: 'scroll' }, el('table', {}, el('tbody', {}, data.recent.map((h) =>
               el('tr', {}, el('td', { class: 'nowrap muted' }, dateTime(h.at)), el('td', {}, h.name || '—'), el('td', {}, h.kind),
-                el('td', { class: 'hide-sm' }, [h.event, h.detail].filter(Boolean).join(' · ')))))))
+                el('td', { class: 'hide-sm' }, h.detail || ''))))))
           : el('p', { class: 'empty' }, 'Todavía no hay actividad.')),
     )
     drawTrend()

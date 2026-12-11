@@ -1,12 +1,10 @@
-import { db, runInEvent } from './db.js'
 import { pdb } from './platform.js'
 
 /*
  * Lo que el panel /admin muestra además de las visitas:
  * - cómo entra la gente (Google o el código del correo) y si los correos llegan a servir,
  * - cuántas personas vuelven a usar Juntay (activas por día, semana y mes),
- * - retención por semana de registro,
- * - qué tan vivo está cada evento y qué partes de la app se usan.
+ * - retención por semana de registro.
  *
  * Todas las fechas se agrupan con la hora de Lima (UTC-5), igual que el resto del panel.
  */
@@ -104,8 +102,8 @@ export function activeSummary(days) {
       since,
       since,
     ).n,
-    // Las que cambiaron algo dentro de un evento, no solo miraron.
-    editors: one("SELECT COUNT(DISTINCT user_id) n FROM history WHERE kind = 'actividad' AND at >= ? AND user_id IS NOT NULL", since).n,
+    // Las que guardaron cambios en alguna pizarra suya, no solo miraron.
+    editors: one('SELECT COUNT(DISTINCT owner_id) n FROM boards WHERE updated >= ?', Date.parse(since)).n,
     people: one('SELECT COUNT(*) n FROM users').n,
   }
   const daily = series(days, {
@@ -154,80 +152,4 @@ export function retention(weeks = 8) {
     cohorts.push({ week, size: members.length, back })
   }
   return { weeks, cohorts }
-}
-
-// ---------- eventos ----------
-
-const ENTITY = {
-  task: 'Actividades',
-  agreement: 'Acuerdos',
-  budget: 'Presupuesto y cuotas',
-  member: 'Equipo',
-  secreto: 'Amigo secreto',
-  settings: 'Ajustes',
-  app: 'Respaldo',
-}
-const CATEGORY = { trabajo: 'Trabajo', familiar: 'Familiar', entretenimiento: 'Entretenimiento', finanzas: 'Finanzas personales' }
-
-const safe = (fn, fallback) => {
-  try {
-    return fn()
-  } catch {
-    return fallback
-  }
-}
-
-export function eventsSummary(days) {
-  const since = sinceDays(days)
-  const week = sinceDays(7)
-  const events = all(
-    `SELECT e.id, e.slug, e.created_at, u.name organizer,
-            (SELECT COUNT(*) FROM event_users eu WHERE eu.event_id = e.id) accounts
-       FROM events e LEFT JOIN users u ON u.id = e.created_by`,
-  )
-  const readsBySlug = new Map(all("SELECT slug, COUNT(*) n FROM ai_reads WHERE slug <> '' GROUP BY slug").map((r) => [r.slug, r.n]))
-  const features = new Map()
-  const rows = []
-  for (const e of events) {
-    const row = safe(
-      () =>
-        runInEvent(e.slug, () => {
-          const s = db.prepare('SELECT event_name, event_category, event_type, event_date FROM settings WHERE id = 1').get() || {}
-          const tasks = db.prepare("SELECT COUNT(*) total, COALESCE(SUM(status = 'hecha'), 0) done FROM tasks").get()
-          const changes = db.prepare('SELECT COUNT(*) n FROM activity_log WHERE created_at >= ?').get(since).n
-          const changesWeek = db.prepare('SELECT COUNT(*) n FROM activity_log WHERE created_at >= ?').get(week).n
-          const last = db.prepare('SELECT MAX(created_at) at FROM activity_log').get().at || ''
-          const people = db.prepare('SELECT COUNT(*) n FROM members').get().n
-          const editors = db.prepare('SELECT COUNT(DISTINCT actor_name) n FROM activity_log WHERE created_at >= ?').get(since).n
-          const used = db.prepare('SELECT entity, COUNT(*) n FROM activity_log WHERE created_at >= ? GROUP BY entity').all(since)
-          for (const u of used) features.set(u.entity, (features.get(u.entity) || 0) + u.n)
-          return {
-            name: s.event_name || e.slug,
-            category: CATEGORY[s.event_category] || '',
-            type: s.event_type || '',
-            date: s.event_date || '',
-            tasks: tasks.total,
-            tasksDone: tasks.done,
-            people,
-            changes,
-            changesWeek,
-            editors,
-            last,
-            parts: used.sort((a, b) => b.n - a.n).map((u) => ENTITY[u.entity] || u.entity),
-          }
-        }),
-      null,
-    )
-    if (!row) continue
-    rows.push({ slug: e.slug, created: e.created_at, organizer: e.organizer || '', accounts: e.accounts, reads: readsBySlug.get(e.slug) || 0, ...row })
-  }
-  rows.sort((a, b) => b.changes - a.changes || (b.last > a.last ? 1 : -1))
-  const totals = {
-    events: rows.length,
-    alive: rows.filter((r) => r.changesWeek > 0).length,
-    activeInPeriod: rows.filter((r) => r.changes > 0).length,
-    changes: rows.reduce((n, r) => n + r.changes, 0),
-  }
-  const parts = [...features].map(([entity, n]) => ({ label: ENTITY[entity] || entity, n })).sort((a, b) => b.n - a.n)
-  return { totals, rows, parts }
 }

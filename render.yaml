@@ -1,5 +1,5 @@
-# Blueprint de Render para Juntay (antes Juntada).
-# En Render: New → Blueprint → elige este repositorio. Te pedirá el valor de TEAM_CODE.
+# Blueprint de Render para Juntay (la pizarra).
+# En Render: New → Blueprint → elige este repositorio.
 services:
   - type: web
     name: alfin-desayuno
@@ -15,44 +15,26 @@ services:
         value: "22"
       - key: DATA_DIR
         value: /data
-      # Código del evento Al Fin Desayuno al pasar a Juntada (luego se cambia en Ajustes)
-      - key: TEAM_CODE
-        sync: false
       # Ingreso con Google (Google Cloud → Credenciales → ID de cliente OAuth web)
       - key: GOOGLE_CLIENT_ID
         sync: false
-      # Entrar también con nombre y correo (además de Google): pon 1
-      - key: NAME_LOGIN
-        sync: false
       # Correo con el código para entrar (Resend, con el dominio juntay.pe verificado).
-      # Sin esta clave no se envía ningún correo y el ingreso por correo queda apagado.
+      # Es la forma de entrar en la app de Android: Google no permite su botón dentro de una app.
       - key: RESEND_API_KEY
         sync: false
       # Remitente (opcional; por defecto "Juntay <acceso@juntay.pe>")
       - key: MAIL_FROM
         sync: false
-      # Correos de pagos: dominio donde Resend recibe (p. ej. recibos.juntay.pe) y secreto del
-      # webhook email.received (whsec_...). Sin los dos, la sección no aparece. Ver README.
-      - key: INBOUND_DOMAIN
-        sync: false
-      - key: RESEND_WEBHOOK_SECRET
-        sync: false
-      # «Conectar mi Gmail»: ID de cliente de Google (proyecto aparte del de entrar) con el permiso
-      # gmail.readonly. Sin él, el botón no aparece. Ver README.
-      - key: GMAIL_CLIENT_ID
-        sync: false
-      # Lectura de boletas y constancias con Claude; sin clave o si falla, sigue el OCR
+      # Letra a mano → LaTeX con Claude. Sin clave, esa función se apaga y lo demás sigue igual.
       - key: ANTHROPIC_API_KEY
         sync: false
-      # Cobro de los planes con Culqi (tarjeta o Yape); sin las dos llaves no se ofrece pagar
-      - key: CULQI_PUBLIC_KEY
+      # Modelo que lee la letra (opcional; por defecto claude-opus-5-5)
+      - key: LATEX_MODEL
         sync: false
-      - key: CULQI_SECRET_KEY
-        sync: false
-      # Clave del panel /admin (tráfico y consumo de Claude); sin ella, /admin no existe
+      # Clave del panel /admin (tráfico, pizarras y consumo de Claude); sin ella, /admin no existe
       - key: ADMIN_KEY
         sync: false
-      # Dominio propio (p. ej. https://juntay.pe): la dirección .onrender.com redirige ahí
+      # Dominio propio (https://juntay.pe): la dirección .onrender.com redirige ahí
       - key: PUBLIC_URL
         sync: false
     disk:
