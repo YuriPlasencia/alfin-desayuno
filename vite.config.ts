@@ -54,6 +54,8 @@ export default defineConfig({
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//, /^\/admin/, /^\/privacidad/, /^\/terminos/],
         cleanupOutdatedCaches: true,
+        // Activarse en cuanto se instala: quien tenía abierta la app anterior pasa a la nueva al recargar.
+        skipWaiting: true,
         clientsClaim: true,
       },
       devOptions: { enabled: false },
