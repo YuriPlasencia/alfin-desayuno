@@ -1,5 +1,5 @@
 // «Mi IA»: cada persona puede leer su letra con su propia cuenta de IA (Gemini, OpenRouter o Claude).
-// La clave se guarda solo en este dispositivo y la pizarra llama directo al proveedor: nunca pasa por Juntay.
+// La clave vive solo en la pestaña abierta (no se guarda) y la pizarra llama directo al proveedor: nunca pasa por Juntay.
 // Si no hay IA propia, o falla por saldo, límite o clave, se usa la de Juntay (con el tope del plan).
 import { useSyncExternalStore } from 'react';
 
@@ -41,20 +41,41 @@ export const PROVIDERS: ProviderInfo[] = [
 ];
 export const providerInfo = (id: ProviderId) => PROVIDERS.find((p) => p.id === id)!;
 
-// ---- lo guardado en este dispositivo ---------------------------------------
-const K_AI = 'pz.ai';
+// ---- dónde se guarda --------------------------------------------------------
+// La clave NO se guarda en el dispositivo: vive solo en esta pestaña (sessionStorage) y se borra al cerrarla.
+// Lo que no es secreto (proveedor y modelo) sí se recuerda, para que al volver solo haya que pegar la clave.
+const K_KEY = 'pz.ai.key', K_PREF = 'pz.ai.pref', K_OLD = 'pz.ai';
+try { localStorage.removeItem(K_OLD); } catch { /* sin almacenamiento */ } // versión anterior guardaba la clave aquí
+
+export interface MyAIPref { provider: ProviderId; model: string }
+const validProvider = (p: unknown): p is ProviderId => PROVIDERS.some((x) => x.id === p);
+export function getMyAIPref(): MyAIPref | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(K_PREF) || 'null');
+    return v && validProvider(v.provider) ? { provider: v.provider, model: String(v.model || '') } : null;
+  } catch { return null; }
+}
 const read = (): MyAI | null => {
   try {
-    const v = JSON.parse(localStorage.getItem(K_AI) || 'null');
-    return v && PROVIDERS.some((p) => p.id === v.provider) && typeof v.key === 'string' && v.key ? v : null;
+    const pref = getMyAIPref(), key = sessionStorage.getItem(K_KEY);
+    return pref && key ? { ...pref, key } : null;
   } catch { return null; }
 };
 let mine: MyAI | null = read();
 const listeners = new Set<() => void>();
 export const getMyAI = () => mine;
+/** Conecta (clave solo en esta pestaña) o desconecta. Con null, también olvida proveedor y modelo. */
 export function setMyAI(v: MyAI | null) {
   mine = v ? { ...v, key: v.key.trim(), model: v.model.trim() || providerInfo(v.provider).defaultModel } : null;
-  try { if (mine) localStorage.setItem(K_AI, JSON.stringify(mine)); else localStorage.removeItem(K_AI); } catch { /* sin almacenamiento */ }
+  try {
+    if (mine) {
+      sessionStorage.setItem(K_KEY, mine.key);
+      localStorage.setItem(K_PREF, JSON.stringify({ provider: mine.provider, model: mine.model }));
+    } else {
+      sessionStorage.removeItem(K_KEY);
+      localStorage.removeItem(K_PREF);
+    }
+  } catch { /* sin almacenamiento */ }
   pausedUntil = 0;
   listeners.forEach((f) => f());
 }
@@ -146,7 +167,7 @@ export async function readWithMyAI(ai: MyAI, dataUrl: string): Promise<string> {
 /** Claude con el SDK oficial (se carga solo si alguien usa su clave de Claude). */
 async function readWithClaude(key: string, model: string, data: string, name: string): Promise<string> {
   const { default: Anthropic } = await import('@anthropic-ai/sdk');
-  // La clave es de la propia persona y se queda en su dispositivo: por eso se permite usarla desde el navegador.
+  // La clave es de la propia persona y no sale de esta pestaña: por eso se permite usarla desde el navegador.
   const client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true, maxRetries: 1, timeout: 60_000 });
   try {
     const r = await client.beta.messages.create({

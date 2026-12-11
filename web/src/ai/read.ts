@@ -2,7 +2,7 @@
 // por clave, saldo, límite o conexión, con la de Juntay (requiere cuenta y descuenta del tope del plan).
 import { ApiError, currentUser, handwritingToLatex } from '../data/api';
 import { toast } from '../ui/kit';
-import { getMyAI, myAIPaused, MyAIError, pauseMyAI, readWithMyAI } from './myai';
+import { getMyAI, getMyAIPref, myAIPaused, MyAIError, pauseMyAI, providerInfo, readWithMyAI } from './myai';
 
 /** No hay IA propia ni cuenta de Juntay: hay que conectar una de las dos. */
 export class NeedAI extends Error {
@@ -34,6 +34,9 @@ export async function readLatex(image: string, board?: string): Promise<{ latex:
     }
   }
   if (!currentUser()) throw new NeedAI();
+  // Eligió su IA antes, pero la clave no se guarda: en una pestaña nueva hay que volver a pegarla.
+  const pref = getMyAIPref();
+  if (!mine && pref) notice(`Tu clave de ${providerInfo(pref.provider).name} no está en esta pestaña: se usa la IA de Juntay. Pégala en «Mi IA» para usar la tuya.`);
   const r = await handwritingToLatex(image, board);
   return { latex: r.latex, via: 'juntay' };
 }

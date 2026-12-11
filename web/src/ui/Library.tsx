@@ -7,7 +7,7 @@ import { fromFile } from '../export';
 import { Dialog, initials, Menu, timeAgo, toast, toastError } from './kit';
 import { AuthDialog, ShareDialog } from './panels';
 import { MyAIDialog } from './MyAI';
-import { providerInfo, useMyAI } from '../ai/myai';
+import { getMyAIPref, providerInfo, useMyAI } from '../ai/myai';
 import { go, scopePath, type LibraryScope as Scope } from '../router';
 
 export function Library({ scope }: { scope: Scope }) {
@@ -101,7 +101,7 @@ export function Library({ scope }: { scope: Scope }) {
         <div className="side-foot">
           <button type="button" className="side-ai" onClick={() => setAiOpen(true)}>
             <Sparkles size={16} aria-hidden="true" />
-            <span><b>Mi IA</b><small>{myAI ? `Lee con ${providerInfo(myAI.provider).name}` : user ? 'Lee con la IA de Juntay' : 'Conecta tu IA para leer tu letra'}</small></span>
+            <span><b>Mi IA</b><small>{myAI ? `Lee con ${providerInfo(myAI.provider).name}` : getMyAIPref() ? `Pega tu clave de ${providerInfo(getMyAIPref()!.provider).name}` : user ? 'Lee con la IA de Juntay' : 'Conecta tu IA para leer tu letra'}</small></span>
           </button>
           {user ? (
             <Menu up button={({ toggle }) => <button type="button" className="account" onClick={toggle}><span className="avatar">{initials(user.name)}</span><span className="clip"><b>{user.name}</b><small>{user.email}</small></span></button>}>

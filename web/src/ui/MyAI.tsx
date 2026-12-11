@@ -2,7 +2,7 @@
 import { useState, type FormEvent } from 'react';
 import { Dialog, toast } from './kit';
 import { useUser } from '../data/api';
-import { getMyAI, PROVIDERS, providerInfo, readWithMyAI, setMyAI, useMyAI, type ProviderId } from '../ai/myai';
+import { getMyAI, getMyAIPref, PROVIDERS, providerInfo, readWithMyAI, setMyAI, useMyAI, type ProviderId } from '../ai/myai';
 import { startOpenRouter } from '../ai/openrouter';
 
 /** Una ecuación corta escrita en el lienzo, para probar que la IA conectada lee de verdad. */
@@ -19,9 +19,10 @@ function samplePNG(): string {
 export function MyAIDialog({ onClose, onLogin }: { onClose: () => void; onLogin?: () => void }) {
   const saved = useMyAI();
   const user = useUser();
-  const [provider, setProvider] = useState<ProviderId>(saved?.provider ?? 'gemini');
-  const [key, setKey] = useState(saved?.provider === provider ? saved.key : '');
-  const [model, setModel] = useState(saved?.model ?? providerInfo(provider).defaultModel);
+  const pref = saved ?? getMyAIPref();
+  const [provider, setProvider] = useState<ProviderId>(pref?.provider ?? 'gemini');
+  const [key, setKey] = useState(saved?.key ?? '');
+  const [model, setModel] = useState(pref?.model || providerInfo(pref?.provider ?? 'gemini').defaultModel);
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
@@ -30,7 +31,7 @@ export function MyAIDialog({ onClose, onLogin }: { onClose: () => void; onLogin?
   const pick = (p: ProviderId) => {
     setProvider(p); setResult(null);
     setKey(saved?.provider === p ? saved.key : '');
-    setModel(saved?.provider === p ? saved.model : providerInfo(p).defaultModel);
+    setModel(pref?.provider === p && pref.model ? pref.model : providerInfo(p).defaultModel);
   };
 
   // Guarda y lee una ecuación de prueba con la IA elegida, sin pasar por Juntay.
@@ -49,14 +50,15 @@ export function MyAIDialog({ onClose, onLogin }: { onClose: () => void; onLogin?
     } finally { setBusy(false); }
   };
 
-  const remove = () => { setMyAI(null); setKey(''); setResult(null); toast('Se quitó tu IA de este dispositivo'); };
+  const remove = () => { setMyAI(null); setKey(''); setResult(null); toast('Se quitó tu IA'); };
 
   return (
     <Dialog title="Mi IA" onClose={onClose}>
       <div className="stack">
         <p className="muted small">
-          Lee tu letra a mano con tu propia cuenta de IA. La clave se guarda solo en este dispositivo y la pizarra
-          habla directo con el proveedor: no pasa por Juntay.
+          Lee tu letra a mano con tu propia cuenta de IA. La pizarra habla directo con el proveedor: la clave no
+          pasa por Juntay y no se guarda. Vive solo mientras esta pestaña esté abierta; al cerrarla se borra y la
+          próxima vez la vuelves a pegar.
           {user ? ' Si tu IA falla o no tiene saldo, se usa la de Juntay, con el tope de tu plan.' : ''}
         </p>
         {saved && (
@@ -94,8 +96,8 @@ export function MyAIDialog({ onClose, onLogin }: { onClose: () => void; onLogin?
           <button className="btn is-primary is-block" disabled={busy || !key.trim()}>{busy ? 'Probando…' : 'Guardar y probar'}</button>
         </form>
 
-        {saved && <button type="button" className="btn is-block" onClick={remove}>Quitar mi IA de este dispositivo</button>}
-        <p className="muted small">No uses tu clave en una computadora compartida. Al probar se gasta muy poco de tu cuenta.</p>
+        {(saved || pref) && <button type="button" className="btn is-block" onClick={remove}>Quitar mi IA</button>}
+        <p className="muted small">Al probar se gasta muy poco de tu cuenta. Si quieres usarla en otra pestaña o al volver, ten tu clave a mano.</p>
         {!user && !getMyAI() && onLogin && (
           <p className="small">¿No tienes una? <button type="button" className="link" onClick={onLogin}>Inicia sesión</button> y usa la IA de Juntay, incluida en tu plan.</p>
         )}
