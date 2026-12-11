@@ -1,0 +1,153 @@
+// Biblioteca: une lo guardado en este dispositivo (IndexedDB) con la nube (servidor).
+// Sin cuenta todo funciona en local; con cuenta, las pizarras nuevas van a la nube.
+import { del, get, set } from 'idb-keyval';
+import type { BoardDoc, BoardMeta, Folder, Mode, Paper, Ruling } from '../model/types';
+import { newDoc, uid } from '../model/types';
+import { api, ApiError, currentUser } from './api';
+
+const K_INDEX = 'pz:index', K_FOLDERS = 'pz:folders', kDoc = (id: string) => 'pz:doc:' + id;
+
+async function localIndex(): Promise<BoardMeta[]> { return (await get<BoardMeta[]>(K_INDEX)) ?? []; }
+async function localFolders(): Promise<Folder[]> { return (await get<Folder[]>(K_FOLDERS)) ?? []; }
+/** Carpeta por defecto de este dispositivo: ninguna pizarra queda suelta. Se crea la primera vez que hace falta. */
+async function localGeneral(): Promise<Folder> {
+  const fs = await localFolders();
+  const f = fs.find((x) => x.general) ?? fs.find((x) => x.name.trim().toLowerCase() === 'general');
+  if (f?.general) return f;
+  const g: Folder = f ? { ...f, general: true } : { id: uid(), name: 'General', general: true, where: 'local', role: 'owner' };
+  await set(K_FOLDERS, f ? fs.map((x) => (x.id === g.id ? g : x)) : [g, ...fs]);
+  return g;
+}
+/** Pizarras de este dispositivo sin carpeta (o con una que ya no existe) → «General». */
+async function homeLocal(index: BoardMeta[], folders: Folder[]): Promise<[BoardMeta[], Folder[]]> {
+  const known = new Set(folders.map((f) => f.id));
+  if (index.every((m) => m.folderId && known.has(m.folderId))) return [index, folders];
+  const g = await localGeneral();
+  const fixed = index.map((m) => (m.folderId && known.has(m.folderId) ? m : { ...m, folderId: g.id }));
+  await set(K_INDEX, fixed);
+  return [fixed, await localFolders()];
+}
+
+export interface Library { folders: Folder[]; boards: BoardMeta[]; cloud: 'ok' | 'offline' | 'signed-out' }
+
+export async function listLibrary(): Promise<Library> {
+  const [li, lf] = await homeLocal(...(await Promise.all([localIndex(), localFolders()])));
+  let cloud: Library['cloud'] = 'signed-out';
+  let cf: Folder[] = [], cb: BoardMeta[] = [];
+  if (currentUser()) {
+    try {
+      const r = await api<{ folders: Omit<Folder, 'where'>[]; boards: Omit<BoardMeta, 'where'>[] }>('GET', '/library');
+      cf = r.folders.map((f) => ({ ...f, where: 'cloud' as const }));
+      cb = r.boards.map((b) => ({ ...b, where: 'cloud' as const }));
+      cloud = 'ok';
+    } catch (e) {
+      cloud = e instanceof ApiError && e.status === 401 ? 'signed-out' : 'offline';
+    }
+  }
+  lf.sort((a, b) => Number(!!b.general) - Number(!!a.general));
+  return { folders: [...cf, ...lf], boards: [...cb, ...li].sort((a, b) => b.updatedAt - a.updatedAt), cloud };
+}
+
+export interface Template { key: string; title: string; hint: string; mode: Mode; paper: Paper; ruling: Ruling }
+export const TEMPLATES: Template[] = [
+  { key: 'mate', title: 'Clase de matemáticas', hint: 'Hoja milimetrada y renglón magnético', mode: 'mate', paper: 'blanco', ruling: 'milimetrado' },
+  { key: 'clase', title: 'Pizarra de aula', hint: 'Pizarra verde, marcador grueso y láser', mode: 'clase', paper: 'verde', ruling: 'liso' },
+  { key: 'arte', title: 'Lienzo de dibujo', hint: 'Hoja lisa y pinceles sensibles a la presión', mode: 'arte', paper: 'blanco', ruling: 'liso' },
+  { key: 'diseno', title: 'Mesa de diseño', hint: 'Puntos de guía, figuras y objetos 3D', mode: 'diseno', paper: 'blanco', ruling: 'puntos' },
+];
+
+export async function createBoard(t: Template, folder: Folder | null): Promise<{ id: string; where: 'local' | 'cloud' }> {
+  const doc = { ...newDoc('Pizarra sin título', t.mode), paper: t.paper, ruling: t.ruling };
+  const where: 'local' | 'cloud' = folder ? folder.where : currentUser() ? 'cloud' : 'local';
+  if (where === 'cloud') {
+    try { await api('PUT', '/boards/' + doc.id, { doc, folderId: folder?.id ?? null }); return { id: doc.id, where }; }
+    catch (e) { if (!(e instanceof ApiError && e.offline)) throw e; /* sin conexión: se crea en local */ }
+  }
+  await saveLocal(doc, null, folder?.where === 'local' ? folder.id : null);
+  return { id: doc.id, where: 'local' };
+}
+
+async function saveLocal(doc: BoardDoc, thumb: string | null, folderId?: string | null) {
+  const index = await localIndex();
+  const prev = index.find((m) => m.id === doc.id);
+  const home = (folderId !== undefined ? folderId : prev?.folderId) || (await localGeneral()).id;
+  const meta: BoardMeta = { id: doc.id, title: doc.title, folderId: home, updatedAt: Date.now(), thumb: thumb ?? prev?.thumb, where: 'local', role: 'owner' };
+  await set(kDoc(doc.id), doc);
+  await set(K_INDEX, [meta, ...index.filter((m) => m.id !== doc.id)]);
+}
+
+/** Carpeta de una pizarra tal como se enseña junto al título; null si es una pizarra suelta que te compartieron. */
+export type FolderRef = { id: string; name: string } | null;
+export interface Loaded { doc: BoardDoc; where: 'local' | 'cloud'; role: 'owner' | 'editor' | 'viewer'; rev: number; ownerName?: string; folder: FolderRef }
+
+export async function loadBoard(id: string): Promise<Loaded> {
+  const local = await get<BoardDoc>(kDoc(id));
+  if (local) return { doc: local, where: 'local', role: 'owner', rev: 0, folder: await localFolderOf(id) };
+  const r = await api<{ doc: BoardDoc; role: Loaded['role']; rev: number; ownerName: string; folder?: FolderRef }>('GET', '/boards/' + id);
+  return { doc: r.doc, where: 'cloud', role: r.role, rev: r.rev, ownerName: r.ownerName, folder: r.folder ?? null };
+}
+async function localFolderOf(id: string): Promise<FolderRef> {
+  const [index, folders] = await homeLocal(await localIndex(), await localFolders());
+  const f = folders.find((x) => x.id === index.find((m) => m.id === id)?.folderId) ?? await localGeneral();
+  return { id: f.id, name: f.name };
+}
+/** Carpeta actual de una pizarra (cambia, por ejemplo, al subirla a la cuenta). */
+export const boardFolder = (id: string) => loadBoard(id).then((l) => l.folder);
+
+export async function saveBoard(doc: BoardDoc, where: 'local' | 'cloud', thumb: string | null): Promise<number> {
+  if (where === 'local') { await saveLocal(doc, thumb); return 0; }
+  const r = await api<{ rev: number }>('PUT', '/boards/' + doc.id, { doc, thumb });
+  return r.rev;
+}
+export const boardRev = (id: string) => api<{ rev: number }>('GET', `/boards/${id}/rev`).then((r) => r.rev);
+
+export async function deleteBoard(m: BoardMeta) {
+  if (m.where === 'cloud') { await api('DELETE', '/boards/' + m.id); return; }
+  await del(kDoc(m.id)); await set(K_INDEX, (await localIndex()).filter((x) => x.id !== m.id));
+}
+export async function renameBoard(m: BoardMeta, title: string) {
+  if (m.where === 'cloud') { await api('PATCH', '/boards/' + m.id, { title }); return; }
+  const doc = await get<BoardDoc>(kDoc(m.id)); if (!doc) return;
+  await set(kDoc(m.id), { ...doc, title });
+  await set(K_INDEX, (await localIndex()).map((x) => (x.id === m.id ? { ...x, title } : x)));
+}
+export async function moveBoard(m: BoardMeta, folderId: string | null) {
+  if (m.where === 'cloud') { await api('PATCH', '/boards/' + m.id, { folderId }); return; }
+  const home = folderId ?? (await localGeneral()).id;
+  await set(K_INDEX, (await localIndex()).map((x) => (x.id === m.id ? { ...x, folderId: home } : x)));
+}
+/** Copia una pizarra (propia, compartida o local) como pizarra nueva del usuario. */
+export async function duplicateBoard(doc: BoardDoc, title?: string): Promise<{ id: string }> {
+  const copy: BoardDoc = { ...doc, id: uid(), title: title ?? `${doc.title} (copia)` };
+  if (currentUser()) { try { await api('PUT', '/boards/' + copy.id, { doc: copy }); return { id: copy.id }; } catch (e) { if (!(e instanceof ApiError && e.offline)) throw e; } }
+  await saveLocal(copy, null, null);
+  return { id: copy.id };
+}
+/** Sube a la nube una pizarra de este dispositivo para poder compartirla. */
+export async function uploadToCloud(id: string) {
+  const doc = await get<BoardDoc>(kDoc(id)); if (!doc) return;
+  const meta = (await localIndex()).find((m) => m.id === id);
+  await api('PUT', '/boards/' + id, { doc, thumb: meta?.thumb ?? null });
+  await del(kDoc(id)); await set(K_INDEX, (await localIndex()).filter((m) => m.id !== id));
+}
+
+export async function createFolder(name: string): Promise<Folder> {
+  if (currentUser()) {
+    try { const f = await api<Omit<Folder, 'where'>>('POST', '/folders', { name }); return { ...f, where: 'cloud' }; }
+    catch (e) { if (!(e instanceof ApiError && e.offline)) throw e; }
+  }
+  const f: Folder = { id: uid(), name, where: 'local', role: 'owner' };
+  await set(K_FOLDERS, [...(await localFolders()), f]);
+  return f;
+}
+export async function renameFolder(f: Folder, name: string) {
+  if (f.where === 'cloud') { await api('PATCH', '/folders/' + f.id, { name }); return; }
+  await set(K_FOLDERS, (await localFolders()).map((x) => (x.id === f.id ? { ...x, name } : x)));
+}
+export async function deleteFolder(f: Folder) {
+  if (f.where === 'cloud') { await api('DELETE', '/folders/' + f.id); return; }
+  if (f.general) throw new Error('En «General» se guardan las pizarras sin carpeta, por eso no se puede eliminar. Sí puedes cambiarle el nombre.');
+  const folders = (await localFolders()).filter((x) => x.id !== f.id);
+  await set(K_FOLDERS, folders);
+  await homeLocal(await localIndex(), folders); // sus pizarras pasan a «General»
+}
