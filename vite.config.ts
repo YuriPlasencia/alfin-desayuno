@@ -49,6 +49,8 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        // El SDK de Claude solo lo usa quien conecta su clave de Claude en «Mi IA», y leer necesita conexión igual.
+        globIgnores: ['**/assets/sdk-*.js'],
         // MathJax y Three.js son grandes: también deben quedar para abrir la pizarra sin conexión.
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
         navigateFallback: '/index.html',

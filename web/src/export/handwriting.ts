@@ -5,7 +5,8 @@ import { CM } from '../model/types';
 import { layerView } from '../model/layers';
 import { bbox, union, type Box } from '../engine/geom';
 import { renderRegion } from '../engine/render';
-import { ApiError, handwritingToLatex } from '../data/api';
+import { ApiError } from '../data/api';
+import { readLatex } from '../ai/read';
 
 export interface Block { strokes: StrokeEl[]; box: Box }
 export interface Reading {
@@ -62,7 +63,7 @@ export async function readHandwriting(doc: BoardDoc, blocks: Block[], onProgress
       const b = blocks[next++], key = keyOf(b);
       try {
         let tex = cache.get(key);
-        if (tex === undefined) { tex = (await handwritingToLatex(blockPNG(doc, b), doc.id)).latex; cache.set(key, tex); }
+        if (tex === undefined) { tex = (await readLatex(blockPNG(doc, b), doc.id)).latex; cache.set(key, tex); }
         out.read.push({ x: b.box.x, y: b.box.y, tex });
       } catch (e) {
         out.unread += b.strokes.length;

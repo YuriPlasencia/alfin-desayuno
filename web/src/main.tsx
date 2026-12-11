@@ -10,6 +10,7 @@ import { Editor } from './ui/Editor';
 import { Toasts, toast } from './ui/kit';
 import { checkSession, verifyLink } from './data/api';
 import { trackVisit } from './lib/visit';
+import { finishOpenRouter } from './ai/openrouter';
 
 function App() {
   const route = useRoute();
@@ -44,6 +45,12 @@ if (verify) {
 } else {
   void checkSession();
 }
+
+// Vuelta de openrouter.ai después de autorizar «Mi IA».
+void finishOpenRouter().then((r) => {
+  if (r === 'ok') toast('OpenRouter conectado: tu letra se leerá con tu cuenta');
+  else if (r === 'error') toast('No se pudo conectar OpenRouter. Inténtalo de nuevo desde «Mi IA».', undefined, true);
+});
 
 trackVisit();
 addEventListener('hashchange', trackVisit);

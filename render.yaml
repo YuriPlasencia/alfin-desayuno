@@ -28,7 +28,7 @@ services:
       # Letra a mano → LaTeX con Claude. Sin clave, esa función se apaga y lo demás sigue igual.
       - key: ANTHROPIC_API_KEY
         sync: false
-      # Modelo que lee la letra (opcional; por defecto claude-opus-5-5)
+      # Modelo que lee la letra cuando la persona no conectó su propia IA (opcional; por defecto claude-haiku-5-5)
       - key: LATEX_MODEL
         sync: false
       # Clave del panel /admin (tráfico, pizarras y consumo de Claude); sin ella, /admin no existe

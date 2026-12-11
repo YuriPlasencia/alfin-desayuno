@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Cloud, CloudUpload, FolderClosed, FolderInput, FolderPlus, HardDrive, LayoutGrid, LogOut, MoreHorizontal, Pencil, Plus, Search, Share2, Trash2, Upload, Users } from 'lucide-react';
+import { Cloud, CloudUpload, FolderClosed, FolderInput, FolderPlus, HardDrive, LayoutGrid, LogOut, MoreHorizontal, Pencil, Plus, Search, Share2, Sparkles, Trash2, Upload, Users } from 'lucide-react';
 import type { BoardMeta, Folder } from '../model/types';
 import { logout, useUser } from '../data/api';
 import { createBoard, createFolder, deleteBoard, deleteFolder, duplicateBoard, listLibrary, moveBoard, renameBoard, renameFolder, TEMPLATES, uploadToCloud, type Library as Lib, type Template } from '../data/repo';
 import { fromFile } from '../export';
 import { Dialog, initials, Menu, timeAgo, toast, toastError } from './kit';
 import { AuthDialog, ShareDialog } from './panels';
+import { MyAIDialog } from './MyAI';
+import { providerInfo, useMyAI } from '../ai/myai';
 import { go, scopePath, type LibraryScope as Scope } from '../router';
 
 export function Library({ scope }: { scope: Scope }) {
@@ -14,6 +16,8 @@ export function Library({ scope }: { scope: Scope }) {
   const setScope = (s: Scope) => go(scopePath(s)); // la vista va en la dirección: «atrás» vuelve a la carpeta donde estabas
   const [query, setQuery] = useState('');
   const [auth, setAuth] = useState<null | string>(null);
+  const [aiOpen, setAiOpen] = useState(false);
+  const myAI = useMyAI();
   const [sharing, setSharing] = useState<null | { kind: 'board' | 'folder'; id: string; title: string }>(null);
   const [naming, setNaming] = useState<null | { kind: 'new-folder' } | { kind: 'folder'; f: Folder } | { kind: 'board'; b: BoardMeta }>(null);
   const [confirming, setConfirming] = useState<null | { title: string; body: string; run: () => void }>(null);
@@ -95,6 +99,10 @@ export function Library({ scope }: { scope: Scope }) {
           ))}
         </nav>
         <div className="side-foot">
+          <button type="button" className="side-ai" onClick={() => setAiOpen(true)}>
+            <Sparkles size={16} aria-hidden="true" />
+            <span><b>Mi IA</b><small>{myAI ? `Lee con ${providerInfo(myAI.provider).name}` : user ? 'Lee con la IA de Juntay' : 'Conecta tu IA para leer tu letra'}</small></span>
+          </button>
           {user ? (
             <Menu up button={({ toggle }) => <button type="button" className="account" onClick={toggle}><span className="avatar">{initials(user.name)}</span><span className="clip"><b>{user.name}</b><small>{user.email}</small></span></button>}>
               {(close) => <button role="menuitem" onClick={() => { close(); void logout().then(() => toast('Sesión cerrada')); }}><LogOut size={16} />Cerrar sesión</button>}
@@ -184,6 +192,7 @@ export function Library({ scope }: { scope: Scope }) {
         </Dialog>
       )}
       {auth !== null && <AuthDialog reason={auth || undefined} onClose={() => setAuth(null)} />}
+      {aiOpen && <MyAIDialog onClose={() => setAiOpen(false)} onLogin={user ? undefined : () => { setAiOpen(false); setAuth(''); }} />}
       {sharing && <ShareDialog {...sharing} onClose={() => { setSharing(null); void refresh(); }} />}
     </div>
   );

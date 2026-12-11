@@ -3,11 +3,12 @@ import Anthropic from '@anthropic-ai/sdk'
 /*
  * Escritura a mano → LaTeX con Claude (visión). Es lo único de Juntay que cuesta por uso:
  * cada lectura se registra (usage.js) y cuenta contra el tope mensual del plan de la persona.
- * LATEX_MODEL cambia el modelo (por defecto Claude Opus 5.5).
+ * Es el respaldo de «Mi IA»: quien conecta su propia IA lee con ella y no pasa por aquí.
+ * LATEX_MODEL cambia el modelo (por defecto Claude Haiku 5.5, el más barato).
  */
 
 export const AI_ENABLED = Boolean(String(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN || '').trim())
-export const LATEX_MODEL = String(process.env.LATEX_MODEL || '').trim() || 'claude-opus-5-5'
+export const LATEX_MODEL = String(process.env.LATEX_MODEL || '').trim() || 'claude-haiku-5-5'
 
 export class AiError extends Error {
   constructor(status, message, usage = null) {

@@ -14,7 +14,10 @@ import { alignable, alignEls, bbox, boxOf, cloneEls, isLineShape, NOTE_FONT, NOT
 import { inkFor, noteColors, PAPER, RULING_INK } from '../engine/render';
 import { BRUSHES } from '../engine/stroke';
 import { latexSize, renderLatex } from '../engine/latex';
-import { ApiError, handwritingToLatex, useUser } from '../data/api';
+import { ApiError, useUser } from '../data/api';
+import { canReadLatex, NeedAI, readLatex } from '../ai/read';
+import { useMyAI } from '../ai/myai';
+import { MyAIDialog } from './MyAI';
 import { boardFolder, boardRev, duplicateBoard, loadBoard, saveBoard, uploadToCloud, type Loaded } from '../data/repo';
 import { saveBlob, thumbnail, toFile, toLatexDoc, toPDF, toPNG } from '../export';
 import { handwritingBlocks, readHandwriting, type Reading } from '../export/handwriting';
@@ -110,7 +113,8 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
   const [, setView] = useState(0);
   const [panel, setPanel] = useState<PanelState>(null);
   const [textEdit, setTextEdit] = useState<{ id?: string; x: number; y: number; value: string } | null>(null);
-  const [dialog, setDialog] = useState<null | 'share' | 'auth'>(null);
+  const [dialog, setDialog] = useState<null | 'share' | 'auth' | 'ai'>(null);
+  const myAI = useMyAI();
   const [where, setWhere] = useState(loaded.where);
   const [folder, setFolder] = useState(loaded.folder);
   const [save, setSave] = useState<'saved' | 'dirty' | 'saving' | 'offline'>('saved');
@@ -247,15 +251,24 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
     } catch (e) { toastError(e); }
   };
 
+  // Errores al leer la letra: sin IA ni cuenta, o con el tope de Juntay agotado, se ofrece conectar «Mi IA».
+  const readError = (e: unknown) => {
+    if (e instanceof NeedAI) { setDialog('ai'); return; }
+    const msg = e instanceof Error ? e.message : 'No se pudo leer tu letra.';
+    if (e instanceof ApiError && e.status === 402 && !myAI) toast(`${msg} Puedes seguir con tu propia IA.`, { label: 'Conectar mi IA', run: () => setDialog('ai') }, true);
+    else if (!(e instanceof ApiError)) toast(msg, { label: 'Mi IA', run: () => setDialog('ai') }, true);
+    else toastError(e);
+  };
+
   const convertSelection = async () => {
     const ids = board.selected().filter((e) => e.type === 'stroke').map((e) => e.id);
     if (!ids.length) return;
-    if (!user) { setDialog('auth'); return; }
+    if (!canReadLatex()) { setDialog('ai'); return; }
     const png = stageRef.current!.selectionPNG();
     if (!png) return;
     setBusy('Leyendo tu letra…');
-    try { const r = await handwritingToLatex(png, loaded.doc.id); setPanel({ k: 'equation', tex: r.latex, replaceIds: ids }); }
-    catch (e) { toastError(e); }
+    try { const r = await readLatex(png, loaded.doc.id); setPanel({ k: 'equation', tex: r.latex, replaceIds: ids }); }
+    catch (e) { readError(e); }
     finally { setBusy(''); }
   };
 
@@ -350,20 +363,20 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
         // La letra a mano se lee al exportar: cada bloque de escritura pasa por el servidor.
         const blocks = handwritingBlocks(doc);
         let hand: Reading | null = null;
-        if (blocks.length && user) {
+        if (blocks.length && canReadLatex()) {
           setBusy('Leyendo tu letra…');
           hand = await readHandwriting(doc, blocks, (done, total) => setBusy(`Leyendo tu letra… ${done} de ${total}`));
         }
         const r = toLatexDoc(doc, hand ?? undefined);
         if (!r.items) {
           // nada que escribir en el documento: mejor explicar por qué que entregar un .tex vacío
-          if (blocks.length && !user) setDialog('auth');
-          else if (hand?.error) toastError(hand.error);
+          if (blocks.length && !canReadLatex()) setDialog('ai');
+          else if (hand?.error) readError(hand.error);
           else toast(blocks.length ? 'No se reconoció escritura en tus trazos: el .tex saldría vacío' : 'Esta pizarra no tiene ecuaciones ni texto que exportar a LaTeX');
           return;
         }
         await saveBlob(new Blob([r.tex], { type: 'application/x-tex' }), doc.title, 'tex');
-        if (blocks.length && !user) toast('Exportado sin tu letra a mano: para convertirla hace falta iniciar sesión', { label: 'Iniciar sesión', run: () => setDialog('auth') });
+        if (blocks.length && !canReadLatex()) toast('Exportado sin tu letra a mano: para convertirla conecta tu IA o inicia sesión', { label: 'Mi IA', run: () => setDialog('ai') });
         else if (hand?.error) toast(`Exportado sin parte de tu letra. ${hand.error.message}`, undefined, true);
         else if (hand) {
           const ok = hand.read.length;
@@ -664,7 +677,8 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
         {panel?.k === 'model3d' && <Model3DPanel onClose={() => setPanel(null)} onInsert={insert3D} onFile={(f) => { void insertFile(f); }} />}
       </main>
 
-      {dialog === 'auth' && <AuthDialog reason="Compartir y convertir tu letra a LaTeX usan tu cuenta de Juntay. Lo demás funciona sin ella." onClose={() => setDialog(null)} />}
+      {dialog === 'auth' && <AuthDialog reason="Compartir y leer tu letra con la IA de Juntay usan tu cuenta. Lo demás funciona sin ella." onClose={() => setDialog(null)} />}
+      {dialog === 'ai' && <MyAIDialog onClose={() => setDialog(null)} onLogin={user ? undefined : () => setDialog('auth')} />}
       {dialog === 'share' && <ShareDialog kind="board" id={doc.id} title={doc.title} onClose={() => setDialog(null)} />}
     </div>
   );

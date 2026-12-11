@@ -543,3 +543,20 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offs
 .rail-logo:hover img { outline: 2px solid rgba(255, 255, 255, .6); outline-offset: 1px; }
 .google-btn { display: flex; justify-content: center; min-height: 44px; }
 .or-line { text-align: center; margin: 4px 0 0; }
+
+/* «Mi IA»: elegir proveedor y conectar la clave */
+.small { font-size: 13px; }
+.grow { flex: 1; min-width: 0; }
+.link { color: var(--blue); text-decoration: underline; cursor: pointer; font: inherit; padding: 0; }
+.ai-pick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.ai-pick button {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 10px;
+  border: 1px solid var(--seam); border-radius: var(--r); background: var(--paper); color: var(--ink);
+  font-weight: 600; font-size: 13.5px; text-align: left; cursor: pointer;
+}
+.ai-pick button small { font-weight: 400; font-size: 11.5px; color: var(--mute); }
+.ai-pick button:hover { border-color: var(--n4); }
+.ai-pick button.is-on { border-color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue); background: var(--n1); }
+.side-ai { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; margin-bottom: 8px; border-radius: var(--r); color: var(--on-blue); font-size: 13px; text-align: left; cursor: pointer; }
+.side-ai:hover { background: rgba(255, 255, 255, .1); color: #fff; }
+.side-ai small { display: block; color: var(--on-blue-dim); font-size: 11.5px; }
