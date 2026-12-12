@@ -81,7 +81,20 @@ export function nextMonthLabel() {
   return `1 de ${next.toLocaleDateString('es-PE', { month: 'long', timeZone: 'UTC' }).toLowerCase()}`
 }
 
-/** Cambia el plan de una persona (desde /admin: todavía no hay cobro). false si el plan o la persona no existen. */
+/**
+ * Activa un plan pagado por `months` meses. Si ya tenía ese mismo plan vigente, los meses se suman al
+ * final; si no, cuentan desde hoy. Devuelve la fecha de vencimiento (ISO).
+ */
+export function activatePlan(userId, plan, months) {
+  const current = budgetOf(userId)
+  const from = current.plan === plan && current.until ? new Date(current.until) : new Date()
+  const until = new Date(from)
+  until.setUTCMonth(until.getUTCMonth() + months)
+  pdb.prepare('UPDATE users SET plan = ?, plan_until = ? WHERE id = ?').run(plan, until.toISOString(), userId)
+  return until.toISOString()
+}
+
+/** Cambia el plan de una persona a mano, desde /admin (sin vencimiento). false si el plan o la persona no existen. */
 export function setPlan(userId, plan) {
   if (!PLANS[plan]) return false
   return pdb.prepare("UPDATE users SET plan = ?, plan_until = '' WHERE id = ?").run(plan, userId).changes > 0

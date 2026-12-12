@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import { pdb } from './platform.js'
 import { budgetOf, readRows, setPlan, usageSummary } from './usage.js'
+import { paymentRows } from './pagos.js'
 import { boardsByUser, boardsSummary } from './boards.js'
 import { activeSummary, loginSummary, retention } from './insights.js'
 import { firstSourceByUser, visitRows, visitsSummary } from './visits.js'
@@ -53,6 +54,7 @@ export function buildPeople() {
       id: u.id,
       // Plan de lectura de letra con IA y lo consumido este mes (dólares).
       plan: budget.plan,
+      plan_until: budget.until,
       plan_until: budget.until,
       month_cost: budget.spent,
       cap: budget.cap,
@@ -151,6 +153,7 @@ export function mountAdmin(app, { tooManyAttempts, failAttempt }) {
       people: buildPeople(),
       recent: buildHistory().slice(-80).reverse(),
       ai: usageSummary(days),
+      payments: paymentRows(50),
       login: loginSummary(days),
       active: activeSummary(days),
       retention: retention(8),

@@ -18,6 +18,7 @@ import { ApiError, useUser } from '../data/api';
 import { canReadLatex, NeedAI, pagesLeftText, readLatex } from '../ai/read';
 import { useMyAI } from '../ai/myai';
 import { MyAIDialog } from './MyAI';
+import { PlansDialog } from './Plans';
 import { boardFolder, boardRev, duplicateBoard, loadBoard, saveBoard, uploadToCloud, type Loaded } from '../data/repo';
 import { saveBlob, thumbnail, toFile, toLatexDoc, toPDF, toPNG } from '../export';
 import { handwritingBlocks, readHandwriting, type Reading } from '../export/handwriting';
@@ -113,7 +114,7 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
   const [, setView] = useState(0);
   const [panel, setPanel] = useState<PanelState>(null);
   const [textEdit, setTextEdit] = useState<{ id?: string; x: number; y: number; value: string } | null>(null);
-  const [dialog, setDialog] = useState<null | 'share' | 'auth' | 'ai'>(null);
+  const [dialog, setDialog] = useState<null | 'share' | 'auth' | 'ai' | 'plans'>(null);
   const myAI = useMyAI();
   const [where, setWhere] = useState(loaded.where);
   const [folder, setFolder] = useState(loaded.folder);
@@ -255,7 +256,7 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
   const readError = (e: unknown) => {
     if (e instanceof NeedAI) { setDialog('ai'); return; }
     const msg = e instanceof Error ? e.message : 'No se pudo leer tu letra.';
-    if (e instanceof ApiError && e.status === 402 && !myAI) toast(`${msg} Puedes seguir con tu propia IA.`, { label: 'Conectar mi IA', run: () => setDialog('ai') }, true);
+    if (e instanceof ApiError && e.status === 402 && !myAI) toast(msg, { label: 'Ver planes', run: () => setDialog('plans') }, true);
     else if (!(e instanceof ApiError)) toast(msg, { label: 'Mi IA', run: () => setDialog('ai') }, true);
     else toastError(e);
   };
@@ -389,7 +390,7 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
           const ok = hand.read.length;
           const left = pagesLeftText(hand.pages);
           toast(`LaTeX exportado con tu letra: ${ok === 1 ? '1 bloque leído' : `${ok} bloques leídos`}${hand.failed ? `, ${hand.failed} sin reconocer` : ''}. Revisa los símbolos dudosos.${left ? ' ' + left : ''}`,
-            hand.pages?.left === 0 && !myAI ? { label: 'Conectar mi IA', run: () => setDialog('ai') } : undefined);
+            hand.pages?.left === 0 && !myAI ? { label: 'Ver planes', run: () => setDialog('plans') } : undefined);
         }
       }
     } catch (e) { toastError(e); }
@@ -688,6 +689,7 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
 
       {dialog === 'auth' && <AuthDialog reason="Compartir y leer tu letra con la IA de Juntay usan tu cuenta. Lo demás funciona sin ella." onClose={() => setDialog(null)} />}
       {dialog === 'ai' && <MyAIDialog onClose={() => setDialog(null)} onLogin={user ? undefined : () => setDialog('auth')} />}
+      {dialog === 'plans' && <PlansDialog onClose={() => setDialog(null)} onLogin={user ? undefined : () => setDialog('auth')} onMyAI={() => setDialog('ai')} />}
       {dialog === 'share' && <ShareDialog kind="board" id={doc.id} title={doc.title} onClose={() => setDialog(null)} />}
     </div>
   );

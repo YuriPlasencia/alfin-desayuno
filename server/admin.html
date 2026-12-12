@@ -267,6 +267,20 @@
   function renderPeople() { if (peopleBox) peopleBox.replaceChildren(peopleTable()) }
 
   // Lectura de letra a mano con Claude: quién leyó, cuánto consumió y cuánto lleva cada persona.
+  // Pagos de planes recibidos por Culqi.
+  function paymentsSection() {
+    const rows = data.payments || []
+    if (!rows.length) return null
+    return el('section', { class: 'card' },
+      el('h2', {}, 'Pagos de planes'),
+      el('p', { class: 'muted small' }, 'Los últimos ' + fmt(rows.length) + ' cobros hechos con Culqi. El monto es lo cobrado, antes de la comisión.'),
+      el('div', { class: 'scroll' }, el('table', {},
+        el('thead', {}, el('tr', {}, el('th', {}, 'Fecha'), el('th', {}, 'Correo'), el('th', {}, 'Plan'), el('th', {}, 'Periodo'), el('th', {}, 'Medio'), el('th', { class: 'num' }, 'Monto'), el('th', {}, 'Vale hasta'), el('th', { class: 'hide-sm' }, 'Cargo'))),
+        el('tbody', {}, rows.map((p) => el('tr', {},
+          el('td', { class: 'nowrap' }, dateTime(p.created_at)), el('td', {}, p.user_email || '—'), el('td', {}, p.plan), el('td', {}, p.period === 'anio' ? '1 año' : '1 mes'),
+          el('td', {}, p.method), el('td', { class: 'num' }, 'S/ ' + (p.amount_cents / 100).toFixed(2)), el('td', { class: 'nowrap' }, dateOnly(p.plan_until)), el('td', { class: 'hide-sm' }, p.charge_id)))))))
+  }
+
   function usageSection() {
     const a = data.ai
     if (!a) return null
@@ -450,6 +464,7 @@
       loginSection(),
       boardsSection(),
       usageSection(),
+      paymentsSection(),
       el('div', { class: 'grid' },
         el('section', { class: 'card' }, el('h2', {}, 'Embudo'),
           el('p', { class: 'muted small' }, 'Navegadores que visitaron, cuántos terminaron con cuenta y cuántos guardaron una pizarra en ella.'),

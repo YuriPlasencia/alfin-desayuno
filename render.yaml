@@ -31,6 +31,11 @@ services:
       # Modelo que lee la letra cuando la persona no conectó su propia IA (opcional; por defecto claude-haiku-5-5)
       - key: LATEX_MODEL
         sync: false
+      # Cobro de los planes con Culqi (tarjeta o Yape); sin las dos llaves no se ofrece pagar
+      - key: CULQI_PUBLIC_KEY
+        sync: false
+      - key: CULQI_SECRET_KEY
+        sync: false
       # Clave del panel /admin (tráfico, pizarras y consumo de Claude); sin ella, /admin no existe
       - key: ADMIN_KEY
         sync: false

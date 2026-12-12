@@ -39,7 +39,7 @@ La pizarra corrige la mano en vez de exigir buena mano: endereza el renglón y m
 - 3D: sólidos básicos, superficies z = f(x, y) y modelos importados (GLB, OBJ, STL) colocados sobre la pizarra y orbitables.
 - Cuentas (Google en la web; código por correo en la web y en Android, sin contraseñas), carpetas y compartir por correo con rol de lector o editor. Compartir solo cuenta para correos comprobados.
 - Funciona sin conexión y sin cuenta; la cuenta añade sincronización y compartir.
-- Lectura de letra con la IA de Juntay (Haiku 5.5): páginas por mes según el plan: Gratis 10, 3 USD 100, 7 USD 300, 20 USD 1.000 (`PLANS` en `server/usage.js`). Con «Mi IA» (la IA propia del usuario) no hay tope. Los planes se asignan desde /admin, todavía sin cobro.
+- Lectura de letra con la IA de Juntay (Haiku 5.5): páginas por mes según el plan: Gratis 10, 3 USD 100, 7 USD 300, 20 USD 1.000 (`PLANS` en `server/usage.js`). Con «Mi IA» (la IA propia del usuario) no hay tope. Se pagan con Culqi (tarjeta o Yape, un mes o un año por adelantado, sin cobros automáticos; `server/pagos.js`); sin llaves de Culqi se asignan desde /admin.
 - No decidido: colaboración simultánea en tiempo real, precios y cobro, publicación en Google Play.
 
 ## Brand Commitments

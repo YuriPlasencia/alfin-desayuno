@@ -20,7 +20,8 @@ import { mountAdmin } from './admin.js'
 import { linkVisitor, mountVisits } from './visits.js'
 import { EMAIL_VERIFY, checkLoginCode, sendLoginCode } from './mail.js'
 import { AI_ENABLED } from './latex.js'
-import { budgetOf } from './usage.js'
+import { budgetOf, planList } from './usage.js'
+import { PAY_ENABLED, mountPagos } from './pagos.js'
 
 /*
  * Juntay: la pizarra para dar clase, tomar apuntes y compartirlos.
@@ -217,14 +218,14 @@ const safeNext = (value) => (typeof value === 'string' && /^\/#\/(b|c)\/[\w-]{1,
 const VERSION = (process.env.RENDER_GIT_COMMIT || '').slice(0, 7) || 'local'
 app.get('/api/health', (_req, res) => res.json({ ok: true, name: 'juntay', version: VERSION, ai: AI_ENABLED }))
 
-app.get('/api/config', (_req, res) => res.json({ googleClientId: GOOGLE_CLIENT_ID, nameLogin: NAME_LOGIN, emailVerify: EMAIL_VERIFY, ai: AI_ENABLED }))
+app.get('/api/config', (_req, res) => res.json({ googleClientId: GOOGLE_CLIENT_ID, nameLogin: NAME_LOGIN, emailVerify: EMAIL_VERIFY, ai: AI_ENABLED, pay: PAY_ENABLED, plans: planList() }))
 
 app.get('/api/me', (req, res) => {
   res.setHeader('Cache-Control', 'no-store')
   const user = sessionUser(req)
   if (!user) return res.status(401).json({ error: 'Inicia sesión para continuar.', reason: 'login' })
   const budget = budgetOf(user.id)
-  res.json({ user, plan: { label: budget.label, left: budget.left, cap: budget.cap, pages: budget.pages } })
+  res.json({ user, plan: { id: budget.plan, label: budget.label, left: budget.left, cap: budget.cap, pages: budget.pages, until: budget.until } })
 })
 
 app.post('/api/auth/google', async (req, res) => {
@@ -344,6 +345,9 @@ mountVisits(app, { sessionUser, readCookie })
 
 // Panel de administración (solo con ADMIN_KEY).
 mountAdmin(app, { tooManyAttempts, failAttempt })
+
+// Pago de los planes con Culqi (tarjeta o Yape).
+mountPagos(app, { requireUser, tooManyAttempts, failAttempt })
 
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Esa ruta no existe.' }))
 

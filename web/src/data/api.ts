@@ -4,7 +4,7 @@
 import { useSyncExternalStore } from 'react';
 
 export interface User { id: number; email: string; name: string; picture?: string; verified?: boolean }
-export interface AuthConfig { googleClientId: string; nameLogin: boolean; emailVerify: boolean; ai: boolean }
+export interface AuthConfig { googleClientId: string; nameLogin: boolean; emailVerify: boolean; ai: boolean; pay?: boolean; plans?: PlanInfo[] }
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
   /** true si no se pudo llegar al servidor */
@@ -106,3 +106,15 @@ export const shares = {
 /** Páginas leídas este mes con la IA de Juntay: used de cap (cap null = sin tope). */
 export interface PagesLeft { used: number; cap: number | null; left: number | null }
 export const handwritingToLatex = (image: string, board?: string, page?: number) => api<{ latex: string; pages?: PagesLeft }>('POST', '/latex', { image, board, page });
+
+// ---------- planes y pagos (Culqi) ----------
+
+export interface PlanInfo { id: string; label: string; price: number; cap: number; pages: number }
+export interface PlanBudget { plan: string; label: string; until: string; pages: PagesLeft }
+export interface PlanOffer { id: string; label: string; price: number; pages: number; periods: { id: 'mes' | 'anio'; label: string; months: number; amount_cents: number }[] }
+export interface PayConfig { enabled: boolean; public_key: string; email: string; current: PlanBudget; plans: PlanInfo[]; offers: PlanOffer[] }
+type ChargeBody = { plan: string; period: 'mes' | 'anio'; token: string; device_id?: string; auth_3ds?: Record<string, string> };
+export const pagos = {
+  config: () => api<PayConfig>('GET', '/pagos'),
+  charge: (body: ChargeBody) => api<{ ok?: true; review?: true; current?: PlanBudget }>('POST', '/pagos/cargo', body),
+};

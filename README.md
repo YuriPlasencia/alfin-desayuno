@@ -48,7 +48,8 @@ Leer la letra (al exportar a LaTeX o con «Pasar a LaTeX») usa la API de Claude
 1. **Credenciales en el servidor.** En local basta `ant auth login`; o pon tu clave en `ANTHROPIC_API_KEY` dentro de `.env`.
 2. **Una cuenta de Juntay.** El servidor solo lee la letra de quien ha entrado, y cada cuenta tiene un tope
    mensual de páginas según su plan: Gratis 10, 3 USD 100, 7 USD 300 y 20 USD 1.000 (`PLANS` en
-   `server/usage.js`; cada página de una pizarra cuenta una vez al mes; los planes se asignan en `/admin`).
+   `server/usage.js`; cada página de una pizarra cuenta una vez al mes; los planes se pagan con Culqi —tarjeta o Yape, por un mes o un año, sin cobros automáticos— si están
+   `CULQI_PUBLIC_KEY` y `CULQI_SECRET_KEY`; sin ellas, se asignan a mano en `/admin`).
 
 Cada persona puede conectar su propia IA en «Mi IA» (Gemini, OpenRouter o Claude; los modelos de OpenAI, por OpenRouter): la clave no se guarda (vive solo en la pestaña abierta), la pizarra llama directo al proveedor y Juntay no paga esa lectura. Sin IA propia se usa la de Juntay, con `claude-haiku-5-5` por defecto; `LATEX_MODEL` lo cambia. Sin credenciales, todo lo demás
 funciona igual y la pizarra te dice qué falta cuando lo intentas.
