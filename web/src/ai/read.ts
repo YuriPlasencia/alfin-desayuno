@@ -1,6 +1,6 @@
 // Leer la letra a mano: primero con la IA de la persona («Mi IA»); si no tiene, o la suya falla
 // por clave, saldo, límite o conexión, con la de Juntay (requiere cuenta y descuenta del tope del plan).
-import { ApiError, currentUser, handwritingToLatex } from '../data/api';
+import { ApiError, currentUser, handwritingToLatex, type PagesLeft } from '../data/api';
 import { toast } from '../ui/kit';
 import { getMyAI, getMyAIPref, myAIPaused, MyAIError, pauseMyAI, providerInfo, readWithMyAI } from './myai';
 
@@ -20,7 +20,7 @@ function notice(msg: string) {
 }
 
 /** Lee la imagen (data URL PNG) y devuelve el LaTeX. Un 422 significa «no se vio escritura». */
-export async function readLatex(image: string, board?: string): Promise<{ latex: string; via: 'mine' | 'juntay' }> {
+export async function readLatex(image: string, board?: string, page?: number): Promise<{ latex: string; via: 'mine' | 'juntay'; pages?: PagesLeft }> {
   const mine = getMyAI();
   if (mine && !myAIPaused()) {
     try {
@@ -37,6 +37,13 @@ export async function readLatex(image: string, board?: string): Promise<{ latex:
   // Eligió su IA antes, pero la clave no se guarda: en una pestaña nueva hay que volver a pegarla.
   const pref = getMyAIPref();
   if (!mine && pref) notice(`Tu clave de ${providerInfo(pref.provider).name} no está en esta pestaña: se usa la IA de Juntay. Pégala en «Mi IA» para usar la tuya.`);
-  const r = await handwritingToLatex(image, board);
-  return { latex: r.latex, via: 'juntay' };
+  const r = await handwritingToLatex(image, board, page);
+  return { latex: r.latex, via: 'juntay', pages: r.pages };
+}
+
+/** «Te quedan 7 de 10 páginas este mes…», o '' si no aplica (leyó con su IA o el plan no tiene tope). */
+export function pagesLeftText(p?: PagesLeft): string {
+  if (!p || p.cap === null || p.left === null) return '';
+  if (p.left === 0) return `Usaste tus ${p.cap} páginas de este mes con la IA de Juntay; con «Mi IA» puedes seguir.`;
+  return `Te ${p.left === 1 ? 'queda 1 página' : `quedan ${p.left} páginas`} de ${p.cap} este mes con la IA de Juntay.`;
 }

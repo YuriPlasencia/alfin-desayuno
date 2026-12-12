@@ -5,7 +5,7 @@ import { CM } from '../model/types';
 import { layerView } from '../model/layers';
 import { bbox, union, type Box } from '../engine/geom';
 import { renderRegion } from '../engine/render';
-import { ApiError } from '../data/api';
+import { ApiError, type PagesLeft } from '../data/api';
 import { readLatex } from '../ai/read';
 
 export interface Block { strokes: StrokeEl[]; box: Box }
@@ -17,6 +17,8 @@ export interface Reading {
   blocks: number;
   /** bloques que el modelo no supo leer (un dibujo, un garabato) */
   failed: number;
+  /** páginas que quedan este mes con la IA de Juntay (la respuesta más reciente) */
+  pages?: PagesLeft;
   /** lo que detuvo la lectura: sin credenciales, sin conexión, límite de uso… */
   error?: Error;
 }
@@ -63,7 +65,13 @@ export async function readHandwriting(doc: BoardDoc, blocks: Block[], onProgress
       const b = blocks[next++], key = keyOf(b);
       try {
         let tex = cache.get(key);
-        if (tex === undefined) { tex = (await readLatex(blockPNG(doc, b), doc.id)).latex; cache.set(key, tex); }
+        if (tex === undefined) {
+          // la página de la hoja donde está el bloque: cuenta para el tope de páginas del plan
+          const page = Math.max(0, Math.floor((b.box.y + b.box.h / 2) / doc.page.h));
+          const r = await readLatex(blockPNG(doc, b), doc.id, page);
+          tex = r.latex; cache.set(key, tex);
+          if (r.pages && (!out.pages || r.pages.used >= out.pages.used)) out.pages = r.pages;
+        }
         out.read.push({ x: b.box.x, y: b.box.y, tex });
       } catch (e) {
         out.unread += b.strokes.length;

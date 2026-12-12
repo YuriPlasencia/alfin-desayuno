@@ -224,7 +224,7 @@ app.get('/api/me', (req, res) => {
   const user = sessionUser(req)
   if (!user) return res.status(401).json({ error: 'Inicia sesión para continuar.', reason: 'login' })
   const budget = budgetOf(user.id)
-  res.json({ user, plan: { label: budget.label, left: budget.left, cap: budget.cap } })
+  res.json({ user, plan: { label: budget.label, left: budget.left, cap: budget.cap, pages: budget.pages } })
 })
 
 app.post('/api/auth/google', async (req, res) => {

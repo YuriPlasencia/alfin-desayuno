@@ -260,7 +260,7 @@
         select.disabled = false
         alert('No se pudo cambiar el plan: ' + err.message)
       }
-    } }, plans.map((x) => el('option', { value: x.id, selected: x.id === p.plan ? '' : false }, x.label + ' · US$ ' + x.cap)))
+    } }, plans.map((x) => el('option', { value: x.id, selected: x.id === p.plan ? '' : false }, x.label + ' · US$ ' + x.price + '/mes · ' + x.pages + ' págs.')))
     return select
   }
   let peopleBox = null

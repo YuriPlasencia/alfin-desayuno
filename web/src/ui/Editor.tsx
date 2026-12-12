@@ -15,7 +15,7 @@ import { inkFor, noteColors, PAPER, RULING_INK } from '../engine/render';
 import { BRUSHES } from '../engine/stroke';
 import { latexSize, renderLatex } from '../engine/latex';
 import { ApiError, useUser } from '../data/api';
-import { canReadLatex, NeedAI, readLatex } from '../ai/read';
+import { canReadLatex, NeedAI, pagesLeftText, readLatex } from '../ai/read';
 import { useMyAI } from '../ai/myai';
 import { MyAIDialog } from './MyAI';
 import { boardFolder, boardRev, duplicateBoard, loadBoard, saveBoard, uploadToCloud, type Loaded } from '../data/repo';
@@ -267,7 +267,14 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
     const png = stageRef.current!.selectionPNG();
     if (!png) return;
     setBusy('Leyendo tu letra…');
-    try { const r = await readLatex(png, loaded.doc.id); setPanel({ k: 'equation', tex: r.latex, replaceIds: ids }); }
+    const box = boxOf(board.selected().filter((e) => e.type === 'stroke'));
+    const page = box ? Math.max(0, Math.floor((box.y + box.h / 2) / board.doc.page.h)) : 0;
+    try {
+      const r = await readLatex(png, loaded.doc.id, page);
+      setPanel({ k: 'equation', tex: r.latex, replaceIds: ids });
+      const left = pagesLeftText(r.pages);
+      if (left) toast(left);
+    }
     catch (e) { readError(e); }
     finally { setBusy(''); }
   };
@@ -380,7 +387,9 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
         else if (hand?.error) toast(`Exportado sin parte de tu letra. ${hand.error.message}`, undefined, true);
         else if (hand) {
           const ok = hand.read.length;
-          toast(`LaTeX exportado con tu letra: ${ok === 1 ? '1 bloque leído' : `${ok} bloques leídos`}${hand.failed ? `, ${hand.failed} sin reconocer` : ''}. Revisa los símbolos dudosos.`);
+          const left = pagesLeftText(hand.pages);
+          toast(`LaTeX exportado con tu letra: ${ok === 1 ? '1 bloque leído' : `${ok} bloques leídos`}${hand.failed ? `, ${hand.failed} sin reconocer` : ''}. Revisa los símbolos dudosos.${left ? ' ' + left : ''}`,
+            hand.pages?.left === 0 && !myAI ? { label: 'Conectar mi IA', run: () => setDialog('ai') } : undefined);
         }
       }
     } catch (e) { toastError(e); }

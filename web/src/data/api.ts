@@ -103,4 +103,6 @@ export const shares = {
   setLink: (id: string, on: boolean) => api('PUT', `/boards/${id}/link`, { role: on ? 'viewer' : null }),
 };
 
-export const handwritingToLatex = (image: string, board?: string) => api<{ latex: string }>('POST', '/latex', { image, board });
+/** Páginas leídas este mes con la IA de Juntay: used de cap (cap null = sin tope). */
+export interface PagesLeft { used: number; cap: number | null; left: number | null }
+export const handwritingToLatex = (image: string, board?: string, page?: number) => api<{ latex: string; pages?: PagesLeft }>('POST', '/latex', { image, board, page });

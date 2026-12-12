@@ -1,7 +1,7 @@
 import crypto from 'node:crypto'
 import { pdb, recordHistory } from './platform.js'
 import { AiError, toLatex } from './latex.js'
-import { budgetOf, recordRead } from './usage.js'
+import { budgetOf, nextMonthLabel, recordRead, releasePage, takePage } from './usage.js'
 
 /*
  * Las pizarras de Juntay: carpetas, pizarras (el documento completo en JSON), permisos para
@@ -389,11 +389,18 @@ export function mountBoards(app, { optionalUser, requireUser, tooManyAttempts, f
     if (m[1].length > 7_000_000) throw new HttpError(413, 'La selección es demasiado grande. Selecciona menos renglones.')
     failAttempt(key)
     const slug = /^[\w-]{6,40}$/.test(String(req.body?.board || '')) ? req.body.board : ''
+    // La página de la pizarra donde está la letra: cuenta una vez al mes contra el tope de páginas del plan.
+    const pageNo = Number.isInteger(req.body?.page) && req.body.page >= 0 && req.body.page < 10000 ? req.body.page : 0
+    const taken = takePage(user.id, slug || 'sin-pizarra', pageNo, budget.pages.cap)
+    if (!taken.ok) {
+      throw new HttpError(402, `Usaste tus ${budget.pages.cap} páginas del plan ${budget.label} de este mes. Vuelven el ${nextMonthLabel()}; mientras tanto puedes leer con tu propia IA en «Mi IA».`)
+    }
     try {
       const { latex, usage } = await toLatex(m[1])
       recordRead({ user, kind: 'latex', slug, source: 'ia', usage })
-      return { latex }
+      return { latex, pages: budgetOf(user.id).pages }
     } catch (e) {
+      if (taken.fresh) releasePage(user.id, slug || 'sin-pizarra', pageNo)
       if (e instanceof AiError && e.usage) recordRead({ user, kind: 'latex', slug, source: 'sin lectura', usage: e.usage })
       throw e
     }

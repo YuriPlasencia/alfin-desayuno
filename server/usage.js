@@ -14,15 +14,17 @@ import { pdb } from './platform.js'
 export const FREE_READS = 500
 
 /**
- * Planes: cuánto cuesta cada uno al mes y cuánto puede consumir en lecturas con IA (dólares por mes).
- * Al llegar al tope se deja de leer la letra a mano hasta el mes siguiente o hasta mejorar el plan;
- * todo lo demás de la pizarra sigue igual.
+ * Planes: cuánto cuesta cada uno al mes, cuánto puede consumir en lecturas con IA (dólares por mes) y
+ * cuántas páginas puede leer con la IA de Juntay al mes.
+ * Al llegar a un tope se deja de leer la letra a mano con la IA de Juntay hasta el mes siguiente o hasta
+ * mejorar el plan; con «Mi IA» se sigue leyendo, y todo lo demás de la pizarra sigue igual.
  */
 export const PLANS = {
-  gratis: { label: 'Gratis', price: 0, cap: 0.2 },
-  basico: { label: 'Básico', price: 1, cap: 1 },
-  pro: { label: 'Pro', price: 7, cap: 7 },
-  ultra: { label: 'Ultra', price: 20, cap: 25 },
+  // Con Haiku 5.5 una página cuesta como mucho ~0,004 USD: el tope en dólares es solo un seguro.
+  gratis: { label: 'Gratis', price: 0, cap: 0.2, pages: 10 },
+  basico: { label: 'Básico', price: 3, cap: 3, pages: 100 },
+  pro: { label: 'Pro', price: 7, cap: 7, pages: 300 },
+  ultra: { label: 'Ultra', price: 20, cap: 20, pages: 1000 },
 }
 export const planList = () => Object.entries(PLANS).map(([id, plan]) => ({ id, ...plan }))
 
@@ -37,8 +39,46 @@ export function budgetOf(userId) {
   const plan = PLANS[row?.plan] && !expired ? row.plan : 'gratis'
   const until = plan === 'gratis' ? '' : row.plan_until || ''
   const spent = pdb.prepare('SELECT COALESCE(SUM(cost_usd), 0) AS c FROM ai_reads WHERE user_id = ? AND at >= ?').get(userId, monthStart()).c
-  const { label, price, cap } = PLANS[plan]
-  return { plan, label, price, cap, spent, left: Math.max(0, cap - spent), until }
+  const { label, price, cap, pages } = PLANS[plan]
+  const used = pagesUsed(userId)
+  return { plan, label, price, cap, spent, left: Math.max(0, cap - spent), until, pages: { used, cap: pages, left: pages === null ? null : Math.max(0, pages - used) } }
+}
+
+// ---------- páginas leídas con la IA de Juntay ----------
+// Una página es una hoja de una pizarra (las páginas van hacia abajo). Cuenta una vez por mes: volver a
+// leer o descargar la misma página ese mes no gasta otra.
+
+/** Mes en curso (hora del Perú), p. ej. '2026-12'. */
+const monthKey = () => new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 7)
+
+/** Cuántas páginas distintas leyó una persona este mes con la IA de Juntay. */
+export function pagesUsed(userId) {
+  return pdb.prepare('SELECT COUNT(*) AS n FROM latex_pages WHERE user_id = ? AND month = ?').get(userId, monthKey()).n
+}
+
+/**
+ * Reserva una página antes de leerla. Devuelve { ok, fresh }: ok=false si ya no le quedan páginas;
+ * fresh=true si esta página es nueva este mes (para soltarla si la lectura falla).
+ */
+export function takePage(userId, board, page, cap) {
+  const month = monthKey()
+  const had = pdb.prepare('SELECT 1 FROM latex_pages WHERE user_id = ? AND month = ? AND board = ? AND page = ?').get(userId, month, board, page)
+  if (had) return { ok: true, fresh: false }
+  if (cap !== null && pagesUsed(userId) >= cap) return { ok: false, fresh: false }
+  pdb.prepare('INSERT OR IGNORE INTO latex_pages (user_id, month, board, page, at) VALUES (?, ?, ?, ?, ?)').run(userId, month, board, page, nowIso())
+  return { ok: true, fresh: true }
+}
+
+/** Suelta una página reservada cuya lectura falló, para que no cuente. */
+export function releasePage(userId, board, page) {
+  pdb.prepare('DELETE FROM latex_pages WHERE user_id = ? AND month = ? AND board = ? AND page = ?').run(userId, monthKey(), board, page)
+}
+
+/** Primer día del mes siguiente, para decir cuándo vuelven las páginas («1 de enero»). */
+export function nextMonthLabel() {
+  const d = new Date(Date.now() - 5 * 3600000)
+  const next = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1))
+  return `1 de ${next.toLocaleDateString('es-PE', { month: 'long', timeZone: 'UTC' }).toLowerCase()}`
 }
 
 /** Cambia el plan de una persona (desde /admin: todavía no hay cobro). false si el plan o la persona no existen. */
@@ -66,6 +106,14 @@ pdb.exec(`
   );
   CREATE INDEX IF NOT EXISTS ai_reads_at ON ai_reads (at);
   CREATE INDEX IF NOT EXISTS ai_reads_user ON ai_reads (user_id, source);
+  CREATE TABLE IF NOT EXISTS latex_pages (
+    user_id INTEGER NOT NULL,
+    month TEXT NOT NULL,
+    board TEXT NOT NULL,
+    page INTEGER NOT NULL,
+    at TEXT NOT NULL,
+    PRIMARY KEY (user_id, month, board, page)
+  );
 `)
 
 /**
