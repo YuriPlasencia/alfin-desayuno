@@ -8,7 +8,7 @@ export function trackVisit() {
   try {
     if ((window as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()) return
     const params = new URLSearchParams(window.location.search)
-    const route = window.location.hash.replace(/^#/, '') || '/'
+    const route = window.location.hash.replace(/^#/, '') || (/^\/b\//.test(window.location.pathname) ? window.location.pathname : '/')
     const body = JSON.stringify({
       path: route.startsWith('/') ? route : '/',
       referrer,

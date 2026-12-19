@@ -133,6 +133,29 @@ export function noteToText(text: string): string {
   }).join('\n').trim();
 }
 
+/** Rótulo de columna que queda justo encima de una nota («Pendientes», «Mercado»), si lo hay. */
+function labelOver(n: NoteEl, els: El[]): string | null {
+  const labels = els.filter((e): e is Extract<El, { type: 'text' }> => e.type === 'text' && e.fontSize >= 20 && e.fontSize < 32);
+  return labels.filter((t) => t.x >= n.x - 40 && t.x <= n.x + n.w && t.y < n.y && n.y - t.y < 400).sort((a, b) => b.y - a.y)[0]?.text ?? null;
+}
+/**
+ * Las listas de un tablero, para saltar de una a otra en el celular: cada nota con nombre
+ * (su propio título o el rótulo de su columna), de izquierda a derecha.
+ */
+export function noteSections(els: El[]): { id: string; name: string; left: number; total: number }[] {
+  const notes = els.filter((e): e is NoteEl => e.type === 'note').sort((a, b) => (Math.abs(a.x - b.x) > 60 ? a.x - b.x : a.y - b.y));
+  const out: { id: string; name: string; left: number; total: number }[] = []; const seen = new Set<string>();
+  for (const n of notes) {
+    const first = noteParagraph(n.text.split('\n')[0]);
+    const name = (first.kind === 'head' && first.t.trim()) || labelOver(n, els);
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    const c = checkCount(n.text);
+    out.push({ id: n.id, name, left: c.total - c.done, total: c.total });
+  }
+  return out;
+}
+
 /**
  * Toda la pizarra de notas como un mensaje: cada nota con su título. Si la nota no trae título propio
  * y está bajo el rótulo de una columna («Pendientes», «Mercado»), se usa ese rótulo.

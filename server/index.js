@@ -371,7 +371,6 @@ if (fs.existsSync(DIST)) {
     let html = [meta('og:url', url), meta('og:title', card.title), meta('og:description', card.description)].reduce((h, f) => f(h), INDEX_HTML)
     if (card.image) {
       html = meta('og:image', `https://juntay.pe/api/boards/${req.params.id}/preview.jpg?v=${card.version}`)(html)
-        .replace('<meta property="og:locale"', '<meta property="og:image:width" content="1200" />\n    <meta property="og:image:height" content="630" />\n    <meta name="twitter:card" content="summary_large_image" />\n    <meta property="og:locale"')
     }
     res.type('html').send(html)
   })

@@ -30,7 +30,7 @@ import { PagesPanel } from './PagesPanel';
 import { LayersPanel } from './LayersPanel';
 import { NoteSheet } from './NoteSheet';
 import { go } from '../router';
-import { boardToText, checkCount, isChecklist, noteToText, sortByAisle, tidyNotes, toggleList } from '../engine/notes';
+import { boardToText, checkCount, isChecklist, noteSections, noteToText, sortByAisle, tidyNotes, toggleList } from '../engine/notes';
 
 const MODES: { value: Mode; label: string }[] = [
   { value: 'clase', label: 'Clase' }, { value: 'mate', label: 'Matemáticas' }, { value: 'arte', label: 'Arte' }, { value: 'diseno', label: 'Diseño' }, { value: 'notas', label: 'Notas' },
@@ -508,6 +508,8 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
     try { await navigator.clipboard.writeText(text); toast('Texto copiado: pégalo donde quieras', { label: 'Abrir WhatsApp', run: wa }); } catch { wa(); }
   };
   const movable = alignable(sel);
+  // en un tablero con varias listas, un botón por lista para ir directo a ella
+  const sections = doc.mode === 'notas' && (sel.length === 0 || (sel.length === 1 && sel[0].type === 'note')) ? noteSections(board.visible()) : [];
   const allNotes = doc.mode === 'notas' ? board.editable().filter((e): e is NoteEl => e.type === 'note') : [];
   // Con solo notas seleccionadas, la paleta habla del papel de la nota y no de la tinta del lápiz.
   const onlyNotes = ui.tool === 'select' && sel.length > 0 && sel.every((e) => e.type === 'note');
@@ -626,6 +628,13 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
           {ui.tool === 'eraser' && <span className="hint">Pasa sobre un trazo para borrarlo entero</span>}
           {ui.tool === 'laser' && <span className="hint">El láser no deja marca: la estela se apaga sola</span>}
           {ui.tool === 'pan' && <span className="hint">Arrastra para mover la hoja · Ctrl + rueda para acercar</span>}
+          {ui.tool === 'select' && sections.length > 1 && sections.map((s) => (
+            <button key={s.id} type="button" className="btn is-key chip-go" title={`Ir a «${s.name}»`} onClick={() => {
+              const n = board.get(s.id); if (!n) return;
+              if (!readOnly) board.select([s.id]);
+              stageRef.current!.focusBox(bbox(n));
+            }}>{s.name}{s.total > 0 && <span className="chip-n">{s.left}</span>}</button>
+          ))}
           {ui.tool === 'select' && sel.length === 0 && doc.mode === 'notas' && !readOnly && allNotes.length > 1 && (
             <button type="button" className="btn" title="Pone todas las notas en columnas, una por color, con las más votadas arriba" onClick={() => {
               const moved = tidyNotes(allNotes, board.editable().filter((e) => e.type !== 'note' && e.type !== 'connector').map(bbox));

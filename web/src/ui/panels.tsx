@@ -4,6 +4,7 @@ import { Copy, Send, Trash2, Upload } from 'lucide-react';
 import type { Model3DSource, Solid } from '../model/types';
 import { latexHasError, latexSvg, renderLatex } from '../engine/latex';
 import { compile } from '../engine/expr';
+import { currentPath } from '../router';
 import { ApiError, authConfig, isNative, loginGoogle, loginName, sendCode, serverUrl, setServerUrl, shares, verifyCode, type AuthConfig, type Share } from '../data/api';
 import { Dialog, Panel, Segmented, Switch, toast, toastError } from './kit';
 
@@ -212,7 +213,7 @@ export function AuthDialog({ reason, onClose }: { reason?: string; onClose: () =
     e.preventDefault();
     if (!cfg) return;
     if (step === 'code') return void run(() => verifyCode(email, code));
-    if (cfg.emailVerify) return void run(() => sendCode(name, email, location.hash.startsWith('#/b/') || location.hash.startsWith('#/c/') ? '/' + location.hash : ''), () => setStep('code'));
+    if (cfg.emailVerify) return void run(() => sendCode(name, email, /^\/[bc]\//.test(currentPath()) ? '/#' + currentPath() : ''), () => setStep('code'));
     return void run(() => loginName(name, email));
   };
 

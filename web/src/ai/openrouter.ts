@@ -1,5 +1,6 @@
 // «Conectar con OpenRouter» (OAuth con PKCE): la persona autoriza en openrouter.ai y vuelve con un código
 // que se cambia por su clave. Así no tiene que copiar ni pegar nada. https://openrouter.ai/docs/use-cases/oauth-pkce
+import { currentPath } from '../router';
 import { providerInfo, setMyAI } from './myai';
 
 const K = 'pz.openrouter';
@@ -10,7 +11,7 @@ export async function startOpenRouter() {
   const state = b64url(crypto.getRandomValues(new Uint8Array(16)));
   const challenge = b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
   // Se recuerda a dónde volver (la pizarra abierta) para regresar ahí después de autorizar.
-  sessionStorage.setItem(K, JSON.stringify({ verifier, state, hash: location.hash }));
+  sessionStorage.setItem(K, JSON.stringify({ verifier, state, hash: '#' + currentPath() }));
   const callback = location.origin + '/';
   location.href = `https://openrouter.ai/auth?callback_url=${encodeURIComponent(callback)}&code_challenge=${challenge}&code_challenge_method=S256&state=${state}`;
 }
