@@ -26,8 +26,12 @@ function useVisibleViewport(): { top: number; height: number; width: number } {
   return v;
 }
 
-export function NoteSheet({ value, fill, ink, onChange, onDone, onCancel, onTop }: {
+export function NoteSheet({ value, fill, ink, onChange, onDone, onCancel, onTop, papers, paper, onPaper, onAnother }: {
   value: string; fill: string; ink: string;
+  /** papeles para elegir: `color` es el de la nota y `fill` cómo se ve sobre esta hoja */
+  papers?: { color: string; fill: string; name: string }[]; paper?: string; onPaper?: (color: string) => void;
+  /** guarda esta nota y abre otra en blanco, para anotar ideas seguidas */
+  onAnother?: () => void;
   /** cuando el editor no ocupa toda la pantalla, avisa dónde queda su borde de arriba (px de la ventana) */
   onTop?: (top: number) => void;
   onChange: (v: string) => void; onDone: () => void; onCancel: () => void;
@@ -149,6 +153,14 @@ export function NoteSheet({ value, fill, ink, onChange, onDone, onCancel, onTop 
   // los botones no deben quitarle el cursor al renglón: así el teclado no se cierra al tocarlos
   const keep = { onPointerDown: (e: React.PointerEvent) => e.preventDefault(), onMouseDown: (e: React.MouseEvent) => e.preventDefault() };
   const at = cur >= 0 && cur < rows.length ? cur : -1;
+  const extras = (<>
+    {papers && onPaper && (
+      <div className="note-papers" role="radiogroup" aria-label="Color de la nota">
+        {papers.map((p) => <button key={p.color} type="button" role="radio" aria-checked={p.color === paper} aria-label={p.name} title={p.name} className={'note-paper' + (p.color === paper ? ' is-on' : '')} style={{ ['--c' as string]: p.fill }} {...keep} onClick={() => onPaper(p.color)} />)}
+      </div>
+    )}
+    {onAnother && <button type="button" className="btn is-quiet" title="Guarda esta nota y abre otra en blanco" disabled={!value.trim()} {...keep} onClick={onAnother}><Plus size={18} />Otra nota</button>}
+  </>);
 
   return createPortal(
     // la capa sigue a la parte visible de la ventana: su borde de abajo es el del teclado
@@ -187,12 +199,15 @@ export function NoteSheet({ value, fill, ink, onChange, onDone, onCancel, onTop 
             <span className="vr" />
             <button type="button" className="btn is-quiet" title="Ordena la lista como se recorre el mercado" {...keep} onClick={() => { onChange(sortByAisle(value)); setCur(-1); body.current?.scrollTo({ top: 0 }); }}><ShoppingBasket size={18} />Por pasillo</button>
             {count.done > 0 && <button type="button" className="btn is-quiet" title="Quita de la lista lo ya marcado" {...keep} onClick={() => { const left = rows.filter((r) => r.kind !== 'done'); set(left.some((r) => r.kind === 'todo') ? left : [...left, { kind: 'todo', t: '' }]); setCur(-1); }}><ListX size={18} />Quitar marcados</button>}
+            <span className="vr" />
+            {extras}
           </footer>
-        </>) : (
+        </>) : (<>
           <textarea ref={area} className="note-sheet-text" value={value} placeholder="Escribe la nota…" aria-label="Texto de la nota" autoCapitalize="sentences"
             onChange={(e) => onChange(e.target.value)}
             onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') onCancel(); if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) onDone(); }} />
-        )}
+          <footer className="note-sheet-bar" aria-label="Color y nota nueva">{extras}</footer>
+        </>)}
       </section>
     </div>,
     document.body,

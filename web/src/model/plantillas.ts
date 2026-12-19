@@ -26,7 +26,7 @@ function ideas(): El[] {
   ];
   return [
     text(60, 40, 'Lluvia de ideas', 36),
-    text(60, 92, 'Una idea por nota (tecla N) · Votar: selecciona y pulsa +1 · «Ordenar» agrupa por color y sube las más votadas', 17, PAPELES.gris),
+    text(60, 92, 'Una idea por nota: toca «+ Nota» · Votar: toca la nota y pulsa +1 · «Ordenar notas» las agrupa por color', 17, PAPELES.gris),
     ...around.map((n) => link(c, n)), c, ...around,
   ];
 }

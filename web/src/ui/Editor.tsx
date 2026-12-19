@@ -40,6 +40,8 @@ const INK_NAMES: Record<string, string> = {
   [INK.negro]: 'Negro', [INK.azul]: 'Azul', [INK.rojo]: 'Rojo', [INK.verde]: 'Verde', [INK.naranja]: 'Naranja', [INK.violeta]: 'Violeta',
   '#F2B705': 'Amarillo', '#2D9CDB': 'Celeste', '#E0569B': 'Rosa', '#8B5E3C': 'Marrón', '#7A8394': 'Gris', [INK.tiza]: 'Blanco',
 };
+/** Papeles de nota que se ofrecen al escribir. */
+const NOTE_PAPERS = ['#F2B705', '#2D9CDB', '#E0569B', INK.verde, INK.naranja, INK.violeta];
 const SIZES = [2, 3.5, 6, 10];
 const CONNECTOR = { value: 'connector' as ShapeTool, label: <Spline size={18} />, title: 'Conector: une dos elementos y los sigue al moverlos' };
 const HEADS: { value: Heads; label: React.ReactNode; title: string }[] = [
@@ -234,11 +236,29 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
     board.add([el]); afterInsert(el); setPanel(null);
     toast('Doble clic sobre el objeto para girarlo');
   };
+  /**
+   * Sitio libre para una nota nueva: el más cercano al centro de la vista que no tape nada que se pueda tocar.
+   * Las columnas de un tablero (capa bloqueada) no cuentan: sobre ellas sí se ponen notas.
+   */
+  const freeSpot = (w: number, h: number): [number, number] => {
+    const [cx, cy] = stageRef.current!.centerWorld(); const pw = board.doc.page.w, gap = 16, step = 40;
+    const boxes = board.editable().filter((e) => e.type !== 'connector').map(bbox);
+    const x0 = Math.round((cx - w / 2) / step) * step, y0 = Math.round((cy - h / 2) / step) * step;
+    const cands: [number, number, number][] = [];
+    for (let i = -16; i <= 16; i++) for (let j = -16; j <= 16; j++) {
+      const x = x0 + i * step, y = y0 + j * step;
+      if (x < gap || y < gap || x + w > pw - gap) continue;
+      cands.push([x, y, i * i + j * j]);
+    }
+    cands.sort((a, b) => a[2] - b[2]);
+    const hit = cands.find(([x, y]) => !boxes.some((b) => x < b.x + b.w + gap && x + w + gap > b.x && y < b.y + b.h + gap && y + h + gap > b.y));
+    return hit ? [hit[0], hit[1]] : place(w, h);
+  };
   const insertNote = () => {
     if (blocked()) return;
     // con la hoja muy alejada (un teléfono) la nota saldría ilegible: se acerca hasta poder escribir en ella
     const st = stageRef.current!; if (!bigNoteEditor(st.cam.z) && st.cam.z * NOTE_SIDE < 150) st.setZoom(220 / NOTE_SIDE);
-    const [px, py] = place(NOTE_SIDE, NOTE_SIDE); const g = ui.grid ? CM / 2 : 1;
+    const [px, py] = freeSpot(NOTE_SIDE, NOTE_SIDE); const g = ui.grid ? CM / 2 : 1;
     const el: NoteEl = board.onLayer({ id: uid(), type: 'note', x: Math.round(px / g) * g, y: Math.round(py / g) * g, w: NOTE_SIDE, h: NOTE_SIDE, text: '', color: ui.noteColor });
     board.add([el]); afterInsert(el);
     setTextEdit({ id: el.id, x: el.x, y: el.y, value: '' });
@@ -441,6 +461,7 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
   const paper = PAPER[doc.paper];
 
   const movable = alignable(sel);
+  const allNotes = doc.mode === 'notas' ? board.editable().filter((e): e is NoteEl => e.type === 'note') : [];
   // Con solo notas seleccionadas, la paleta habla del papel de la nota y no de la tinta del lápiz.
   const onlyNotes = ui.tool === 'select' && sel.length > 0 && sel.every((e) => e.type === 'note');
   const activeColor = onlyNotes ? (sel[0] as NoteEl).color : ui.color;
@@ -558,8 +579,14 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
           {ui.tool === 'eraser' && <span className="hint">Pasa sobre un trazo para borrarlo entero</span>}
           {ui.tool === 'laser' && <span className="hint">El láser no deja marca: la estela se apaga sola</span>}
           {ui.tool === 'pan' && <span className="hint">Arrastra para mover la hoja · Ctrl + rueda para acercar</span>}
-          {ui.tool === 'select' && sel.length === 0 && <span className="hint">{ui.pickLine ? 'Toca una ecuación para tomarla entera y arrástrala · Doble toque: un solo trazo' : 'Toca un elemento o arrastra un recuadro para seleccionar'}</span>}
-          {ui.tool === 'select' && sel.length === 0 && <Switch on={ui.pickLine} label="Tomar el renglón entero" onChange={(v) => board.setUi({ pickLine: v })} />}
+          {ui.tool === 'select' && sel.length === 0 && doc.mode === 'notas' && !readOnly && allNotes.length > 1 && (
+            <button type="button" className="btn" title="Pone todas las notas en columnas, una por color, con las más votadas arriba" onClick={() => {
+              const moved = tidyNotes(allNotes, board.editable().filter((e) => e.type !== 'note' && e.type !== 'connector').map(bbox));
+              board.replace(moved); const b = boxOf(moved); if (b) stageRef.current!.focusBox(b);
+            }}><LayoutGrid size={16} />Ordenar notas</button>
+          )}
+          {ui.tool === 'select' && sel.length === 0 && <span className="hint">{doc.mode === 'notas' ? 'Toca una nota para acercarla; tócala otra vez para escribir' : ui.pickLine ? 'Toca una ecuación para tomarla entera y arrástrala · Doble toque: un solo trazo' : 'Toca un elemento o arrastra un recuadro para seleccionar'}</span>}
+          {ui.tool === 'select' && sel.length === 0 && doc.mode !== 'notas' && <Switch on={ui.pickLine} label="Tomar el renglón entero" onChange={(v) => board.setUi({ pickLine: v })} />}
           {ui.tool === 'select' && sel.length > 0 && (<>
             <span className="count">{single?.type === 'shape' ? shapeMeasure(single) : single?.type === 'connector' ? 'Conector' : single?.type === 'note' ? noteCountText(single.text) : onlyNotes ? `${sel.length} notas` : oneGroup ? `Grupo de ${sel.length}` : sel.length === 1 ? '1 elemento' : `${sel.length} elementos`}</span>
             {single?.type === 'connector' && (<>
@@ -647,7 +674,14 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
           if (note?.type === 'note') {
             const [nx, ny] = stage.toScreen(note.x, note.y); const z = stage.cam.z; const c = noteColors(note.color, paper.dark);
             // en el celular, o con la hoja tan alejada que la letra no se leería, se escribe en el editor grande
-            if (bigNoteEditor(z)) return <NoteSheet value={textEdit.value} fill={c.fill} ink={c.ink} onChange={(v) => setTextEdit({ ...textEdit, value: v })} onDone={() => { commitText(); const n = board.get(note.id); if (n) stage.focusBox(bbox(n)); }} onCancel={() => setTextEdit(null)}
+            if (bigNoteEditor(z)) return <NoteSheet value={textEdit.value} fill={c.fill} ink={c.ink} onChange={(v) => setTextEdit({ ...textEdit, value: v })} onDone={() => {
+                // una nota nueva que se deja en blanco no se queda en la hoja
+                if (!textEdit.value.trim() && !note.text) { setTextEdit(null); board.remove([note.id]); return; }
+                commitText(); const n = board.get(note.id); if (n) stage.focusBox(bbox(n));
+              }} onCancel={() => { setTextEdit(null); if (!note.text) board.remove([note.id]); }}
+              papers={NOTE_PAPERS.map((color) => ({ color, fill: noteColors(color, paper.dark).fill, name: INK_NAMES[color] ?? color }))} paper={note.color}
+              onPaper={(color) => { board.replace([{ ...note, color }]); board.setUi({ noteColor: color }); }}
+              onAnother={() => { commitText(); insertNote(); }}
               onTop={(top) => stage.focusBox(bbox(note), Math.max(0, host.current!.getBoundingClientRect().bottom - top))} />;
             return (
               <textarea className="text-edit is-note" autoFocus value={textEdit.value} placeholder="Escribe la nota… «[ ] » hace una casilla y «# » un título" aria-label="Texto de la nota"
@@ -685,6 +719,7 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
           )}
         </div>
         <div className="hud hud-right">
+          {doc.mode === 'notas' && !readOnly && !textEdit && <button type="button" className="fab" title="Nota nueva (N)" onClick={insertNote}><Plus size={22} />Nota</button>}
           <div className="pill">
             <div className="scale" title="Escala de la hoja">
               <span className="mono">{scaleBar.mm < 10 ? `${scaleBar.mm} mm` : `${scaleBar.mm / 10} cm`}</span>
