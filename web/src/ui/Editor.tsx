@@ -88,11 +88,10 @@ type PanelState = null | { k: 'equation'; tex: string; editId?: string; replaceI
 let clipboard: El[] = [];
 
 /**
- * El editor de nota grande: en cualquier equipo con pantalla táctil o angosta, o si sobre la hoja
- * la letra saldría de menos de 22 px. Escribir encima de la nota queda para la computadora con la hoja cerca.
+ * Las notas se escriben siempre en el editor completo (casillas por renglón, «Agregar», sugerencias,
+ * colores, «Otra nota», «Enviar»): en el celular llena la pantalla y en la computadora es un panel abajo.
  */
-const bigNoteEditor = (zoom: number) =>
-  window.matchMedia('(any-pointer: coarse)').matches || navigator.maxTouchPoints > 0 || window.innerWidth < 900 || NOTE_FONT * zoom < 22;
+const bigNoteEditor = (_zoom: number) => true;
 
 /** «Nota», o cuántas casillas lleva marcadas si es una lista. */
 function noteCountText(text: string): string { const c = checkCount(text); return c.total ? `Lista · ${c.done} de ${c.total}` : 'Nota'; }
