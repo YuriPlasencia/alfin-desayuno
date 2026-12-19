@@ -32,7 +32,7 @@ if (native) {
   void navigator.serviceWorker?.getRegistrations().then((rs) => rs.forEach((r) => void r.unregister()));
   void window.caches?.keys().then((ks) => ks.forEach((k) => void caches.delete(k)));
 } else if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  addEventListener('load', () => void navigator.serviceWorker.register('./sw.js', { scope: './' }));
+  addEventListener('load', () => void navigator.serviceWorker.register('/sw.js', { scope: '/' }));
 }
 
 // El enlace del correo (/?verificar=<token>) abre la sesión y vuelve a la pizarra o carpeta de donde se pidió.

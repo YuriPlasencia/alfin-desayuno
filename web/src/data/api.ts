@@ -97,10 +97,11 @@ export async function logout() {
 
 export interface Share { id: string; email: string; role: 'viewer' | 'editor'; name: string | null; pending: boolean }
 export const shares = {
-  list: (kind: 'board' | 'folder', id: string) => api<{ shares: Share[]; linkRole: 'viewer' | null }>('GET', `/shares/${kind}/${id}`),
+  list: (kind: 'board' | 'folder', id: string) => api<{ shares: Share[]; linkRole: 'viewer' | 'editor' | null }>('GET', `/shares/${kind}/${id}`),
   add: (kind: 'board' | 'folder', id: string, email: string, role: 'viewer' | 'editor') => api('POST', `/shares/${kind}/${id}`, { email, role }),
   remove: (kind: 'board' | 'folder', id: string, shareId: string) => api('DELETE', `/shares/${kind}/${id}/${shareId}`),
-  setLink: (id: string, on: boolean) => api('PUT', `/boards/${id}/link`, { role: on ? 'viewer' : null }),
+  /** `role`: qué puede hacer quien tenga el enlace; null lo cierra */
+  setLink: (id: string, role: 'viewer' | 'editor' | null) => api('PUT', `/boards/${id}/link`, { role }),
 };
 
 /** Páginas leídas este mes con la IA de Juntay: used de cap (cap null = sin tope). */

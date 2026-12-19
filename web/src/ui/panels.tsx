@@ -259,10 +259,12 @@ export function AuthDialog({ reason, onClose }: { reason?: string; onClose: () =
 export function ShareDialog({ kind, id, title, onClose, onLink }: { kind: 'board' | 'folder'; id: string; title: string; onClose: () => void; /** avisa cuando se enciende o apaga el enlace público; puede esperar a que la vista previa esté lista */ onLink?: (on: boolean) => void | Promise<void> }) {
   const [list, setList] = useState<Share[] | null>(null);
   const [link, setLink] = useState(false);
+  /** qué puede hacer quien reciba el enlace */
+  const [can, setCan] = useState<'viewer' | 'editor'>('viewer');
   const [email, setEmail] = useState(''); const [role, setRole] = useState<'viewer' | 'editor'>('viewer');
   const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
   const [more, setMore] = useState(false);
-  const load = () => shares.list(kind, id).then((r) => { setList(r.shares); if (r.shares.length) setMore(true); setLink(r.linkRole === 'viewer'); }).catch((e) => { setError(e instanceof Error ? e.message : 'No se pudo cargar'); setList([]); });
+  const load = () => shares.list(kind, id).then((r) => { setList(r.shares); if (r.shares.length) setMore(true); setLink(r.linkRole !== null); if (r.linkRole) setCan(r.linkRole); }).catch((e) => { setError(e instanceof Error ? e.message : 'No se pudo cargar'); setList([]); });
   useEffect(() => { void load(); }, [kind, id]); // eslint-disable-line react-hooks/exhaustive-deps
   const add = async (e: FormEvent) => {
     e.preventDefault(); setError('');
@@ -275,9 +277,14 @@ export function ShareDialog({ kind, id, title, onClose, onLink }: { kind: 'board
     finally { setBusy(false); }
   };
   const url = `${isNative() ? serverUrl() : location.origin}/b/${id}`;
-  const turnLink = async (v: boolean) => {
-    setLink(v);
-    try { await shares.setLink(id, v); await onLink?.(v); return true; } catch (e) { setLink(!v); toastError(e); return false; }
+  const turnLink = async (v: boolean, role = can) => {
+    const was = link; setLink(v);
+    try { await shares.setLink(id, v ? role : null); await onLink?.(v); return true; } catch (e) { setLink(was); toastError(e); return false; }
+  };
+  const pickCan = (role: 'viewer' | 'editor') => {
+    const was = can; setCan(role);
+    // con el enlace ya abierto el cambio vale de inmediato; cerrado, se aplica al enviarlo
+    if (link) void shares.setLink(id, role).catch((e) => { setCan(was); toastError(e); });
   };
   const copyLink = async () => {
     setBusy(true);
@@ -323,7 +330,10 @@ export function ShareDialog({ kind, id, title, onClose, onLink }: { kind: 'board
       {kind === 'board' && (
         <div className="share-link">
           <button type="button" className="btn is-primary share-send" disabled={busy} onClick={() => void sendLink()}><Send size={20} />Enviar por WhatsApp u otra app</button>
-          <p className="muted share-note">{link ? 'Quien reciba el enlace ve la pizarra sin crear cuenta. No puede modificarla.' : 'Dejaste de compartirla: ahora el enlace no abre. Al enviarlo otra vez, quien lo reciba podrá verla sin crear cuenta.'}</p>
+          <Segmented label="Quien reciba el enlace puede" value={can} onChange={pickCan} options={[{ value: 'viewer', label: 'Solo ver' }, { value: 'editor', label: 'Ver y editar' }]} />
+          <p className="muted share-note">{!link ? 'Dejaste de compartirla: ahora el enlace no abre. Al enviarlo otra vez, volverá a abrir sin pedir cuenta.'
+            : can === 'editor' ? 'Quien tenga el enlace puede marcar, escribir y borrar sin crear cuenta. Envíalo solo a personas de confianza.'
+            : 'Quien reciba el enlace ve la pizarra sin crear cuenta. No puede modificarla.'}</p>
           <div className="link-row">
             <button type="button" className="btn" disabled={busy} onClick={() => void copyLink()}><Copy size={16} />Copiar enlace</button>
             {link && <button type="button" className="btn is-quiet" onClick={() => void turnLink(false)}>Dejar de compartir</button>}
