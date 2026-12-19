@@ -139,8 +139,9 @@ export function boardCard(id) {
   try {
     const els = JSON.parse(b.doc).els || []
     const lines = []
-    for (const e of els) {
-      if (e.type !== 'note' && e.type !== 'text') continue
+    // Lo escrito en las notas; los rótulos y textos de ayuda de la hoja solo cuentan si no hay notas.
+    const notes = els.filter((e) => e.type === 'note' && String(e.text || '').trim())
+    for (const e of notes.length ? notes : els.filter((x) => x.type === 'text')) {
       for (const raw of String(e.text || '').split('\n')) {
         const t = raw.replace(/^(\[[ xX]\]|#)\s*/, '').trim()
         if (t && t !== b.title) lines.push(t)
