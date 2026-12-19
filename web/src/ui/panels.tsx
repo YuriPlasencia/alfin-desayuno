@@ -323,7 +323,7 @@ export function ShareDialog({ kind, id, title, onClose, onLink }: { kind: 'board
       {kind === 'board' && (
         <div className="share-link">
           <button type="button" className="btn is-primary share-send" disabled={busy} onClick={() => void sendLink()}><Send size={20} />Enviar por WhatsApp u otra app</button>
-          <p className="muted share-note">{link ? 'Quien reciba el enlace ve la pizarra sin crear cuenta. No puede modificarla.' : 'Al enviarlo, quien reciba el enlace verá la pizarra sin crear cuenta. No podrá modificarla.'}</p>
+          <p className="muted share-note">{link ? 'Quien reciba el enlace ve la pizarra sin crear cuenta. No puede modificarla.' : 'Dejaste de compartirla: ahora el enlace no abre. Al enviarlo otra vez, quien lo reciba podrá verla sin crear cuenta.'}</p>
           <div className="link-row">
             <button type="button" className="btn" disabled={busy} onClick={() => void copyLink()}><Copy size={16} />Copiar enlace</button>
             {link && <button type="button" className="btn is-quiet" onClick={() => void turnLink(false)}>Dejar de compartir</button>}

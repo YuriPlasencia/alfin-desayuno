@@ -64,6 +64,12 @@ const MAX_FOLDERS = 300
 /** Correo con el que cuentan los permisos: solo si está comprobado. */
 const shareEmail = (user) => (user?.verified && user.email ? normEmail(user.email) : '')
 
+/**
+ * Quien tiene el enlace de una pizarra puede verla (no modificarla) aunque no tenga cuenta: el enlace
+ * lleva un identificador al azar que no se puede adivinar. Solo se cierra si su dueño lo apaga ('off').
+ */
+const linkOpen = (board) => !!board && board.link_role !== 'off'
+
 const RANK = { viewer: 1, editor: 2, owner: 3 }
 
 function boardRole(user, board) {
@@ -77,7 +83,7 @@ function boardRole(user, board) {
       .all(email, board.id, board.folder_id ?? '')
     for (const r of rows) if (!best || RANK[r.role] > RANK[best]) best = r.role
   }
-  if (!best && board.link_role) best = board.link_role
+  if (!best && linkOpen(board)) best = 'viewer'
   return best
 }
 
@@ -128,7 +134,7 @@ const ownerNameSql = "COALESCE(NULLIF(u.name, ''), u.email)"
 export function boardCard(id) {
   if (!/^[\w-]{6,40}$/.test(String(id))) return null
   const b = pdb.prepare('SELECT title, doc, preview, thumb, link_role, updated FROM boards WHERE id = ?').get(id)
-  if (!b?.link_role) return null
+  if (!linkOpen(b)) return null
   let description = ''
   try {
     const els = JSON.parse(b.doc).els || []
@@ -157,14 +163,14 @@ export function boardsSummary(days) {
       owners: one('SELECT COUNT(DISTINCT owner_id) n FROM boards').n,
       editorsPeriod: one('SELECT COUNT(DISTINCT owner_id) n FROM boards WHERE updated >= ?', since).n,
       shares: one('SELECT COUNT(*) n FROM shares').n,
-      links: one('SELECT COUNT(*) n FROM boards WHERE link_role IS NOT NULL').n,
+      links: one("SELECT COUNT(*) n FROM boards WHERE link_role = 'viewer'").n,
       folders: one('SELECT COUNT(*) n FROM folders WHERE general = 0').n,
     },
     rows: pdb
       .prepare(
         `SELECT b.title, ${ownerNameSql} owner, b.rev, b.created, b.updated, length(b.doc) size,
                 (SELECT COUNT(*) FROM shares s WHERE s.kind = 'board' AND s.target_id = b.id) shares,
-                b.link_role IS NOT NULL link
+                b.link_role IS 'viewer' link
            FROM boards b LEFT JOIN users u ON u.id = b.owner_id
           ORDER BY b.updated DESC LIMIT 60`,
       )
@@ -214,7 +220,7 @@ export function mountBoards(app, { optionalUser, requireUser, tooManyAttempts, f
     const cols = 'b.id, b.title, b.folder_id AS folderId, b.updated AS updatedAt, b.thumb'
     const own = pdb
       .prepare(
-        `SELECT ${cols}, (SELECT COUNT(*) FROM shares s WHERE s.kind = 'board' AND s.target_id = b.id) + (b.link_role IS NOT NULL) AS sharedCount
+        `SELECT ${cols}, (SELECT COUNT(*) FROM shares s WHERE s.kind = 'board' AND s.target_id = b.id) + (b.link_role IS 'viewer') AS sharedCount
            FROM boards b WHERE b.owner_id = ?`,
       )
       .all(user.id)
@@ -297,7 +303,7 @@ export function mountBoards(app, { optionalUser, requireUser, tooManyAttempts, f
       rev: board.rev,
       updatedAt: board.updated,
       folderId: board.folder_id,
-      link: !!board.link_role,
+      link: linkOpen(board),
       folder: folder ? { ...folder } : null,
       ownerName: owner?.name || owner?.email || '',
     }
@@ -314,7 +320,7 @@ export function mountBoards(app, { optionalUser, requireUser, tooManyAttempts, f
   // Pública solo si la pizarra tiene activado «cualquiera con el enlace puede ver».
   app.get('/api/boards/:id/preview.jpg', (req, res) => {
     const b = pdb.prepare('SELECT preview, thumb, link_role FROM boards WHERE id = ?').get(req.params.id)
-    const m = b?.link_role ? /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(b.preview || b.thumb || '') : null
+    const m = linkOpen(b) ? /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(b.preview || b.thumb || '') : null
     if (!m) return res.status(404).end()
     res.setHeader('Content-Type', m[1])
     res.setHeader('Cache-Control', 'public, max-age=300')
@@ -377,7 +383,7 @@ export function mountBoards(app, { optionalUser, requireUser, tooManyAttempts, f
   app.put('/api/boards/:id/link', requireUser, handle((req, p) => {
     needBoard(req.user, p.id, 'owner')
     const on = req.body?.role === 'viewer'
-    pdb.prepare('UPDATE boards SET link_role = ? WHERE id = ?').run(on ? 'viewer' : null, p.id)
+    pdb.prepare('UPDATE boards SET link_role = ? WHERE id = ?').run(on ? 'viewer' : 'off', p.id)
     if (on) recordHistory(req.user.id, 'compartió', p.id, 'Activó el enlace de solo lectura')
     return { ok: true }
   }))
@@ -391,8 +397,8 @@ export function mountBoards(app, { optionalUser, requireUser, tooManyAttempts, f
            FROM shares s WHERE s.kind = ? AND s.target_id = ? ORDER BY s.created`,
       )
       .all(p.kind, p.id)
-    const link = p.kind === 'board' ? pdb.prepare('SELECT link_role FROM boards WHERE id = ?').get(p.id)?.link_role ?? null : null
-    return { shares: list.map((s) => ({ ...s, pending: !s.name })), linkRole: link }
+    const link = p.kind === 'board' ? pdb.prepare('SELECT link_role FROM boards WHERE id = ?').get(p.id)?.link_role ?? null : 'off'
+    return { shares: list.map((s) => ({ ...s, pending: !s.name })), linkRole: link === 'off' ? null : 'viewer' }
   }))
 
   app.post('/api/shares/:kind/:id', requireUser, handle((req, p) => {

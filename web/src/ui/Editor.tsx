@@ -112,7 +112,7 @@ export function Editor({ id }: { id: string }) {
     <div className="center-note">
       <h1>No se pudo abrir</h1>
       <p>{state.message}</p>
-      {state.needLogin && <p className="muted">Si te mandaron este enlace, pídele a esa persona que en «Compartir» toque «Enviar enlace»: así se abre sin cuenta.</p>}
+      {state.needLogin && <p className="muted">Si te mandaron este enlace, puede que esa persona haya dejado de compartir la pizarra o que la tenga guardada solo en su dispositivo. Pídele que la envíe otra vez con el botón «Compartir».</p>}
       <div className="row">
         {state.needLogin && !user && <button className="btn is-primary" onClick={() => setAuth(true)}>Iniciar sesión</button>}
         <button className="btn" onClick={() => go('/')}>Ir a mis pizarras</button>
