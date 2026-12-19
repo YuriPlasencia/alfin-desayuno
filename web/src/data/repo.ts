@@ -41,12 +41,16 @@ export async function listLibrary(): Promise<Library> {
       cf = r.folders.map((f) => ({ ...f, where: 'cloud' as const }));
       cb = r.boards.map((b) => ({ ...b, where: 'cloud' as const }));
       cloud = 'ok';
+      // con cuenta nada se queda solo en este dispositivo: lo que subió ya viene en la lista que se pide de nuevo
+      if ((li.length || lf.some((f) => !f.general)) && await syncLocal(cf)) return listLibrary();
     } catch (e) {
       cloud = e instanceof ApiError && e.status === 401 ? 'signed-out' : 'offline';
     }
   }
   lf.sort((a, b) => Number(!!b.general) - Number(!!a.general));
-  return { folders: [...cf, ...lf], boards: [...cb, ...li].sort((a, b) => b.updatedAt - a.updatedAt), cloud };
+  // con la cuenta al día, el «General» de este dispositivo solo se enseña si guarda algo (lo demás ya subió)
+  const here = cloud === 'ok' ? lf.filter((f) => !f.general || li.some((m) => m.folderId === f.id)) : lf;
+  return { folders: [...cf, ...here], boards: [...cb, ...li].sort((a, b) => b.updatedAt - a.updatedAt), cloud };
 }
 
 /** Sello pequeño de la biblioteca en la nube: si cambia, hay algo nuevo que traer (otra pizarra, otra edición). */
@@ -135,12 +139,65 @@ export async function duplicateBoard(doc: BoardDoc, title?: string): Promise<{ i
   await saveLocal(copy, null, null);
   return { id: copy.id };
 }
-/** Sube a la nube una pizarra de este dispositivo para poder compartirla. */
-export async function uploadToCloud(id: string) {
-  const doc = await get<BoardDoc>(kDoc(id)); if (!doc) return;
+/**
+ * Sube a la cuenta una pizarra de este dispositivo. Si aquí estaba en una carpeta, va a la carpeta de la
+ * cuenta con ese mismo nombre (se crea si falta); la carpeta de aquí se quita cuando queda vacía.
+ * `cloudFolders`: las carpetas de la cuenta, si ya se tienen a mano.
+ */
+export async function uploadToCloud(id: string, cloudFolders?: Folder[]) {
+  const doc = await get<BoardDoc>(kDoc(id));
   const meta = (await localIndex()).find((m) => m.id === id);
-  await api('PUT', '/boards/' + id, { doc, thumb: meta?.thumb ?? null });
-  await del(kDoc(id)); await set(K_INDEX, (await localIndex()).filter((m) => m.id !== id));
+  if (doc) {
+    const from = (await localFolders()).find((f) => f.id === meta?.folderId && !f.general);
+    let folderId: string | null = null;
+    if (from) {
+      const name = from.name.trim().toLowerCase();
+      const mine = (cloudFolders ?? (await api<{ folders: Folder[] }>('GET', '/library')).folders).filter((f) => f.role === 'owner');
+      let to = mine.find((f) => f.name.trim().toLowerCase() === name);
+      if (!to) { to = { ...(await api<Omit<Folder, 'where'>>('POST', '/folders', { name: from.name })), where: 'cloud' }; cloudFolders?.push(to); }
+      folderId = to.general ? null : to.id;
+    }
+    await api('PUT', '/boards/' + id, { doc, thumb: meta?.thumb ?? null, folderId });
+    await del(kDoc(id));
+    if (from && !(await localIndex()).some((m) => m.id !== id && m.folderId === from.id)) await set(K_FOLDERS, (await localFolders()).filter((f) => f.id !== from.id));
+  }
+  await set(K_INDEX, (await localIndex()).filter((m) => m.id !== id));
+}
+
+/**
+ * Con cuenta, las pizarras que quedaron solo en este dispositivo (hechas sin sesión, o sin conexión) suben
+ * solas: así están en todos los equipos de la persona. Devuelve si subió alguna.
+ */
+const stuck = new Set<string>(); // las que el servidor no aceptó: no se insiste hasta volver a abrir la app
+let syncing: Promise<boolean> | null = null;
+function syncLocal(cloudFolders: Folder[]): Promise<boolean> {
+  return (syncing ??= (async () => {
+    let moved = false;
+    for (const m of await localIndex()) {
+      if (stuck.has(m.id)) continue;
+      try { await uploadToCloud(m.id, cloudFolders); moved = true; }
+      catch (e) {
+        if (e instanceof ApiError && (e.offline || e.status === 401)) break; // sin conexión o sin sesión: se intentará luego
+        stuck.add(m.id);
+      }
+    }
+    // las carpetas de aquí que quedaron vacías pasan también a la cuenta (con el mismo nombre, si no existe ya)
+    const index = await localIndex();
+    for (const f of await localFolders()) {
+      if (f.general || stuck.has(f.id) || index.some((m) => m.folderId === f.id)) continue;
+      try {
+        const name = f.name.trim().toLowerCase();
+        if (!cloudFolders.some((c) => c.role === 'owner' && c.name.trim().toLowerCase() === name)) {
+          cloudFolders.push({ ...(await api<Omit<Folder, 'where'>>('POST', '/folders', { name: f.name })), where: 'cloud' });
+        }
+        await set(K_FOLDERS, (await localFolders()).filter((x) => x.id !== f.id)); moved = true;
+      } catch (e) {
+        if (e instanceof ApiError && (e.offline || e.status === 401)) break;
+        stuck.add(f.id);
+      }
+    }
+    return moved;
+  })().finally(() => { syncing = null; }));
 }
 
 export async function createFolder(name: string): Promise<Folder> {

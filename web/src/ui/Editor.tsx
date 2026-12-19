@@ -242,6 +242,24 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
     toast('Había notas fuera del inicio de la hoja. Las traje dentro: ahora empiezan en la página 1.');
     if (!readOnly) { savedVersion.current = -1; void flush(true); }
   }, [board, flush, readOnly]);
+  // Con cuenta, una pizarra que quedó solo en este equipo (hecha sin sesión o sin conexión) sube sola a la cuenta:
+  // al abrirla y, si no hay conexión, cada 15 s hasta lograrlo. Mientras sube no se guarda, para no cruzarse.
+  useEffect(() => {
+    if (where !== 'local' || !user?.id || readOnly) return;
+    let alive = true;
+    const up = async () => {
+      if (saving.current || !(await flush()) || saving.current || !alive) return;
+      saving.current = true;
+      try {
+        await uploadToCloud(board.doc.id);
+        whereRef.current = 'cloud'; setWhere('cloud');
+        void boardFolder(board.doc.id).then((f) => { if (alive) setFolder(f); }).catch(() => {});
+      } catch { /* sin conexión: se intenta de nuevo */ } finally { saving.current = false; }
+    };
+    void up();
+    const t = setInterval(() => void up(), 15000);
+    return () => { alive = false; clearInterval(t); };
+  }, [where, user?.id, readOnly, board, flush]);
   // Seguir los cambios hechos en otro dispositivo o por otra persona: cada 4 s y al volver a la pestaña.
   useEffect(() => {
     if (where !== 'cloud') return;
