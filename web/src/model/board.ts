@@ -191,6 +191,13 @@ export class Board {
       this.emit(true);
     }
   }
+  /** Pone el documento que llega de otro dispositivo sin perder la selección ni el historial de deshacer. */
+  sync(doc: BoardDoc) {
+    this.doc = this.anchor(doc);
+    const ids = new Set(this.doc.els.map((e) => e.id));
+    for (const id of this.selection) if (!ids.has(id)) this.selection.delete(id);
+    this.emit(true);
+  }
   /** Sustituye el documento entero (seguir en vivo una pizarra compartida). */
   reset(doc: BoardDoc) { this.doc = this.anchor(doc); this.undoStack = []; this.redoStack = []; this.selection = new Set(); this.emit(true); }
 

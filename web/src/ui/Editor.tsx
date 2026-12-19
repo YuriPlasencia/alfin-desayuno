@@ -5,7 +5,7 @@ import { FolderClosed, Users,
   ArrowUpRight, Box, BringToFront, ChevronLeft, Circle, Cloud, CloudOff, Copy, Download, Eraser, Eye, Diamond, FileCode2, FileImage, FileText, Hand, HardDrive, Hexagon, LoaderCircle, MoveDiagonal, Ruler, Squircle, Star,
   Highlighter, ImagePlus, Magnet, Maximize, Minus, MousePointer2, Pencil, Plus, Redo2, Rotate3d, Save, SendToBack, Share2, Shapes,
   Sigma, Square, StickyNote, Laser, Trash2, Triangle, Type, Undo2, WandSparkles, Files,
-  ListChecks, ShoppingBasket, ThumbsUp, LayoutGrid,
+  ListChecks, ShoppingBasket, ThumbsUp, LayoutGrid, Send,
 } from 'lucide-react';
 import { Board, useBoard, type Tool } from '../model/board';
 import type { Brush, El, Heads, ImageEl, LatexEl, Mode, Model3DEl, Model3DSource, NoteEl, Paper, Ruling, RulingInk, ShapeTool, StrokeEl, TextEl } from '../model/types';
@@ -16,6 +16,7 @@ import { inkFor, noteColors, PAPER, RULING_INK } from '../engine/render';
 import { BRUSHES } from '../engine/stroke';
 import { latexSize, renderLatex } from '../engine/latex';
 import { ApiError, useUser } from '../data/api';
+import { mergeDocs } from '../data/merge';
 import { canReadLatex, NeedAI, pagesLeftText, readLatex } from '../ai/read';
 import { useMyAI } from '../ai/myai';
 import { MyAIDialog } from './MyAI';
@@ -29,7 +30,7 @@ import { PagesPanel } from './PagesPanel';
 import { LayersPanel } from './LayersPanel';
 import { NoteSheet } from './NoteSheet';
 import { go } from '../router';
-import { checkCount, isChecklist, sortByAisle, tidyNotes, toggleList } from '../engine/notes';
+import { boardToText, checkCount, isChecklist, noteToText, sortByAisle, tidyNotes, toggleList } from '../engine/notes';
 
 const MODES: { value: Mode; label: string }[] = [
   { value: 'clase', label: 'Clase' }, { value: 'mate', label: 'Matemáticas' }, { value: 'arte', label: 'Arte' }, { value: 'diseno', label: 'Diseño' }, { value: 'notas', label: 'Notas' },
@@ -157,17 +158,40 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
 
   // ---- guardado -----------------------------------------------------------
   const whereRef = useRef(where); whereRef.current = where;
-  const flush = useCallback(async (forceThumb = false) => {
+  // Última versión en común con el servidor: contra ella se sabe qué cambió aquí al unir con otro dispositivo.
+  const base = useRef<typeof board.doc>({ ...board.doc });
+  const saving = useRef(false);
+  /**
+   * Trae lo que otro dispositivo guardó. Si aquí no hay nada pendiente, se muestra tal cual;
+   * si lo hay, se une elemento por elemento y lo de aquí se guarda después encima.
+   */
+  const pull = useCallback(async () => {
+    if (whereRef.current !== 'cloud' || stageRef.current?.dragging) return;
+    const l = await loadBoard(board.doc.id);
+    if (l.rev === rev.current || stageRef.current?.dragging) return;
+    const dirty = !readOnly && board.contentVersion !== savedVersion.current;
+    board.sync(dirty ? mergeDocs(base.current, board.doc, l.doc) : l.doc);
+    rev.current = l.rev; base.current = { ...l.doc };
+    if (!dirty) savedVersion.current = board.contentVersion;
+  }, [board, readOnly]);
+  const flush = useCallback(async (forceThumb = false): Promise<boolean> => {
     if (readOnly || board.contentVersion === savedVersion.current) return true;
-    const v = board.contentVersion; setSave('saving');
+    if (saving.current) return false;
+    const v = board.contentVersion; saving.current = true; setSave('saving');
     try {
       let thumb: string | null = null;
       if (forceThumb || Date.now() - lastThumb.current > 20000) { thumb = await thumbnail(board.doc); lastThumb.current = Date.now(); }
-      rev.current = await saveBoard(board.doc, whereRef.current, thumb);
+      const sent = { ...board.doc };
+      rev.current = await saveBoard(board.doc, whereRef.current, thumb, rev.current);
+      base.current = sent;
       savedVersion.current = v; setSave(board.contentVersion === v ? 'saved' : 'dirty');
       return true;
-    } catch (e) { setSave('offline'); if (!(e instanceof ApiError && e.offline)) toastError(e); return false; }
-  }, [board, readOnly]);
+    } catch (e) {
+      // otro dispositivo guardó antes: se une con lo suyo y se vuelve a guardar
+      if (e instanceof ApiError && e.status === 409) { saving.current = false; try { await pull(); } catch { /* se reintenta luego */ } setSave('dirty'); return false; }
+      setSave('offline'); if (!(e instanceof ApiError && e.offline)) toastError(e); return false;
+    } finally { saving.current = false; }
+  }, [board, readOnly, pull]);
   useEffect(() => {
     if (readOnly || board.contentVersion === savedVersion.current) return;
     setSave((s) => (s === 'offline' ? s : 'dirty'));
@@ -187,14 +211,17 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
     toast('Había notas fuera del inicio de la hoja. Las traje dentro: ahora empiezan en la página 1.');
     if (!readOnly) { savedVersion.current = -1; void flush(true); }
   }, [board, flush, readOnly]);
-  // quien solo mira sigue los cambios del autor
+  // Seguir los cambios hechos en otro dispositivo o por otra persona: cada 4 s y al volver a la pestaña.
   useEffect(() => {
-    if (!readOnly || where !== 'cloud') return;
-    const t = setInterval(() => {
-      void boardRev(doc.id).then(async (r) => { if (r !== rev.current) { const l = await loadBoard(doc.id); rev.current = l.rev; board.reset(l.doc); } }).catch(() => {});
-    }, 4000);
-    return () => clearInterval(t);
-  }, [readOnly, where, doc.id, board]);
+    if (where !== 'cloud') return;
+    const check = () => {
+      if (document.visibilityState !== 'visible' || saving.current) return;
+      void boardRev(board.doc.id).then((r) => { if (r !== rev.current && !saving.current) return pull(); }).catch(() => {});
+    };
+    const t = setInterval(check, 4000);
+    document.addEventListener('visibilitychange', check); window.addEventListener('focus', check);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', check); window.removeEventListener('focus', check); };
+  }, [where, board, pull]);
 
   // ---- insertar -----------------------------------------------------------
   // Centro de la vista; si ya hay algo justo ahí, baja en diagonal para no taparlo.
@@ -460,6 +487,16 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
   const canShare = loaded.role === 'owner';
   const paper = PAPER[doc.paper];
 
+  /** Manda un texto por la app que la persona elija (WhatsApp, correo…); sin esa opción, lo copia. */
+  const sendText = async (text: string) => {
+    if (!text.trim()) { toast('No hay nada escrito para enviar'); return; }
+    if (navigator.share) {
+      try { await navigator.share({ text }); } catch (e) { if ((e as Error).name !== 'AbortError') toastError(e); }
+      return;
+    }
+    const wa = () => window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener');
+    try { await navigator.clipboard.writeText(text); toast('Texto copiado: pégalo donde quieras', { label: 'Abrir WhatsApp', run: wa }); } catch { wa(); }
+  };
   const movable = alignable(sel);
   const allNotes = doc.mode === 'notas' ? board.editable().filter((e): e is NoteEl => e.type === 'note') : [];
   // Con solo notas seleccionadas, la paleta habla del papel de la nota y no de la tinta del lápiz.
@@ -585,6 +622,9 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
               board.replace(moved); const b = boxOf(moved); if (b) stageRef.current!.focusBox(b);
             }}><LayoutGrid size={16} />Ordenar notas</button>
           )}
+          {ui.tool === 'select' && sel.length === 0 && doc.mode === 'notas' && allNotes.length > 0 && (
+            <button type="button" className="btn" title="Enviar todas las notas como texto por WhatsApp u otra app" onClick={() => void sendText(boardToText(doc.title, board.visible()))}><Send size={16} />Enviar</button>
+          )}
           {ui.tool === 'select' && sel.length === 0 && <span className="hint">{doc.mode === 'notas' ? 'Toca una nota para acercarla; tócala otra vez para escribir' : ui.pickLine ? 'Toca una ecuación para tomarla entera y arrástrala · Doble toque: un solo trazo' : 'Toca un elemento o arrastra un recuadro para seleccionar'}</span>}
           {ui.tool === 'select' && sel.length === 0 && doc.mode !== 'notas' && <Switch on={ui.pickLine} label="Tomar el renglón entero" onChange={(v) => board.setUi({ pickLine: v })} />}
           {ui.tool === 'select' && sel.length > 0 && (<>
@@ -597,6 +637,7 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
             {single?.type === 'note' && (<>
               <button type="button" className="btn" onClick={() => setTextEdit({ id: single.id, x: single.x, y: single.y, value: single.text })}><Type size={16} />Editar texto</button>
               <button type="button" className={'btn' + (isChecklist(single.text) ? ' is-accent' : '')} aria-pressed={isChecklist(single.text)} title="Lista: cada renglón con su casilla, que se marca con un toque" onClick={() => board.replace([{ ...single, text: toggleList(single.text) }])}><ListChecks size={16} />Lista</button>
+              <button type="button" className="btn" title="Enviar esta nota como texto por WhatsApp u otra app" onClick={() => void sendText(noteToText(single.text))}><Send size={16} />Enviar</button>
               {isChecklist(single.text) && <button type="button" className="btn" title="Ordena la lista como se recorre el mercado: frutas, carnes, abarrotes, limpieza…" onClick={() => { const t = sortByAisle(single.text); if (t !== single.text) board.replace([{ ...single, text: t }]); else toast('La lista ya está por pasillos'); }}><ShoppingBasket size={16} />Por pasillo</button>}
             </>)}
             {onlyNotes && (<>

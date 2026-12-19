@@ -36,7 +36,7 @@ function mercado(): El[] {
   return [
     text(60, 40, 'Lista del mercado', 36),
     text(60, 92, 'Toca el cuadrito para marcar · «Por pasillo» ordena la lista como se recorre el mercado', 17, PAPELES.gris),
-    note(60, 140, 320, 620, PAPELES.amarillo, '# Mercado\n[ ] Pan\n[ ] Leche\n[ ] Huevos\n[ ] Plátanos\n[ ] Arroz\n[ ] Pollo\n[ ] Detergente\n[ ] Papel higiénico'),
+    note(60, 140, 320, 620, PAPELES.amarillo, '# Mercado\n[ ] Pan\n[ ] Leche'),
     note(420, 140, 280, 300, PAPELES.celeste, '# Farmacia\n[ ] Paracetamol\n[ ] Alcohol'),
     note(420, 470, 280, 290, PAPELES.rosa, '# Presupuesto\nS/ 150\nPagar con Yape'),
   ];
@@ -49,9 +49,9 @@ function casa(): El[] {
   return [
     text(50, 40, 'Nuestra casa', 36),
     ...column(col(0), Y, W, H, 'Pendientes'),
-    note(col(0) + 16, Y + 64, W - 32, 240, PAPELES.amarillo, '[ ] Pagar la luz\n[ ] Llamar al gasfitero\n[ ] Recoger a los chicos'),
+    note(col(0) + 16, Y + 64, W - 32, 240, PAPELES.amarillo, '[ ] Pagar la luz\n[ ] Llamar al gasfitero'),
     ...column(col(1), Y, W, H, 'Mercado'),
-    note(col(1) + 16, Y + 64, W - 32, 300, PAPELES.verde, '[ ] Pan\n[ ] Leche\n[ ] Frutas\n[ ] Arroz'),
+    note(col(1) + 16, Y + 64, W - 32, 300, PAPELES.verde, '[ ] Pan\n[ ] Leche'),
     ...column(col(2), Y, W, H, 'Comidas'),
     note(col(2) + 16, Y + 64, W - 32, 330, PAPELES.naranja, 'Lun: \nMar: \nMié: \nJue: \nVie: \nSáb: \nDom: '),
     ...column(col(3), Y, W, H, 'Recados'),

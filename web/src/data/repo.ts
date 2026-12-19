@@ -100,9 +100,10 @@ async function localFolderOf(id: string): Promise<FolderRef> {
 /** Carpeta actual de una pizarra (cambia, por ejemplo, al subirla a la cuenta). */
 export const boardFolder = (id: string) => loadBoard(id).then((l) => l.folder);
 
-export async function saveBoard(doc: BoardDoc, where: 'local' | 'cloud', thumb: string | null): Promise<number> {
+/** `baseRev` es la versión del servidor sobre la que se editó: si allá ya hay otra, responde 409 y no pisa nada. */
+export async function saveBoard(doc: BoardDoc, where: 'local' | 'cloud', thumb: string | null, baseRev?: number): Promise<number> {
   if (where === 'local') { await saveLocal(doc, thumb); return 0; }
-  const r = await api<{ rev: number }>('PUT', '/boards/' + doc.id, { doc, thumb });
+  const r = await api<{ rev: number }>('PUT', '/boards/' + doc.id, { doc, thumb, ...(baseRev ? { baseRev } : {}) });
   return r.rev;
 }
 export const boardRev = (id: string) => api<{ rev: number }>('GET', `/boards/${id}/rev`).then((r) => r.rev);

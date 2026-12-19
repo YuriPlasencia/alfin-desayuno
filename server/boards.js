@@ -301,6 +301,8 @@ export function mountBoards(app, { optionalUser, requireUser, tooManyAttempts, f
       return { rev: 1, updatedAt: t, role: 'owner' }
     }
     const { role } = needBoard(req.user, p.id, 'editor')
+    // Quien guarda dice sobre qué versión editó: si otro dispositivo guardó en medio, no se pisa; el cliente une y reintenta.
+    if (Number.isInteger(b.baseRev) && b.baseRev !== existing.rev) throw new HttpError(409, 'La pizarra cambió en otro dispositivo.')
     pdb.prepare('UPDATE boards SET title = ?, doc = ?, thumb = COALESCE(?, thumb), rev = rev + 1, updated = ? WHERE id = ?').run(title, doc, thumb, t, p.id)
     return { rev: existing.rev + 1, updatedAt: t, role }
   }))

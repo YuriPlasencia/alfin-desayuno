@@ -57,6 +57,8 @@ export class Stage {
   private dpr = 1;
   private needScene = true; private needOver = true; private raf = 0;
   private drag: Drag | null = null; private dragPointer = -1;
+  /** hay un gesto en marcha (dibujar, mover, estirar): no es momento de cambiar el documento por debajo */
+  get dragging(): boolean { return this.drag !== null; }
   private touches = new Map<number, Vec>();
   private pinch: { d: number; cx: number; cy: number; cam: Camera } | null = null;
   private pointer: Vec | null = null; // posición del puntero en pantalla

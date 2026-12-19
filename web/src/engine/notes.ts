@@ -1,5 +1,5 @@
 // Notas que trabajan: listas que se marcan, votos y orden automático.
-import type { NoteEl } from '../model/types';
+import type { El, NoteEl } from '../model/types';
 import { intersects, noteParagraph, type Box } from './geom';
 
 /** Marca o desmarca la casilla del párrafo `para`. */
@@ -103,4 +103,37 @@ export function sortByAisle(text: string): string {
   for (const k of [...groups.keys()].sort((a, b) => a - b)) out.push('# ' + (AISLES[k]?.[0] ?? 'Otros'), ...groups.get(k)!);
   if (done.length) out.push('# Ya en la canasta', ...done);
   return out.join('\n');
+}
+
+// ---- enviar como texto --------------------------------------------------------
+/** Una nota como mensaje de texto: títulos en negrita de WhatsApp y casillas con su marca. */
+export function noteToText(text: string): string {
+  return text.split('\n').map((raw) => {
+    const p = noteParagraph(raw);
+    if (p.kind === 'head') return p.t.trim() ? `*${p.t.trim()}*` : '';
+    if (p.kind === 'todo') return '▢ ' + p.t;
+    if (p.kind === 'done') return '✅ ' + p.t;
+    return p.t;
+  }).join('\n').trim();
+}
+
+/**
+ * Toda la pizarra de notas como un mensaje: cada nota con su título. Si la nota no trae título propio
+ * y está bajo el rótulo de una columna («Pendientes», «Mercado»), se usa ese rótulo.
+ */
+export function boardToText(title: string, els: El[]): string {
+  const notes = els.filter((e): e is NoteEl => e.type === 'note' && !!e.text.trim());
+  const labels = els.filter((e): e is Extract<El, { type: 'text' }> => e.type === 'text' && e.fontSize >= 20 && e.fontSize < 32);
+  // por columnas: de izquierda a derecha y, en cada una, de arriba abajo
+  notes.sort((a, b) => (Math.abs(a.x - b.x) > 60 ? a.x - b.x : a.y - b.y));
+  const parts: string[] = [];
+  let last = '';
+  for (const n of notes) {
+    const own = noteParagraph(n.text.split('\n')[0]).kind === 'head';
+    const label = own ? null : labels.filter((t) => t.x >= n.x - 40 && t.x <= n.x + n.w && t.y < n.y && n.y - t.y < 400).sort((a, b) => b.y - a.y)[0];
+    const head = label && label.text !== last ? `*${label.text}*\n` : '';
+    if (label) last = label.text;
+    parts.push(head + noteToText(n.text));
+  }
+  return [`*${title}*`, ...parts].join('\n\n');
 }
