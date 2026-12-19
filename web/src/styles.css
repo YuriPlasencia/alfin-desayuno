@@ -290,6 +290,28 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offs
 .text-edit.is-note { padding: var(--pad, 12px) !important; border-style: solid !important; border-radius: var(--r) !important; white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; font-weight: 500; }
 .text-edit.is-note::placeholder { color: inherit; opacity: .55; }
 
+/* Editor de nota grande (celular): sube desde abajo, por encima del teclado */
+.note-sheet-scrim { position: fixed; inset: 0; z-index: 40; background: rgba(16, 19, 26, .28); }
+.note-sheet { position: fixed; left: 0; right: 0; z-index: 41; display: flex; flex-direction: column; max-height: min(72dvh, 560px); margin: 0 auto; width: min(640px, 100%);
+  background: var(--fill); color: var(--ink); border: 1px solid var(--n6); border-bottom: 0; border-radius: 14px 14px 0 0; box-shadow: 0 -8px 28px rgba(16, 19, 26, .18); padding-bottom: env(safe-area-inset-bottom); }
+.note-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-bottom: 1px solid rgba(16, 19, 26, .14); background: var(--paper); border-radius: 14px 14px 0 0; }
+.note-sheet-head .btn { min-height: 44px; }
+.note-sheet-rows { overflow: auto; padding: 6px 8px 10px; }
+.note-row { display: flex; align-items: center; gap: 4px; min-height: 48px; }
+.note-row input { flex: 1; min-width: 0; min-height: 44px; padding: 6px 8px; border: 0; border-radius: 8px; background: transparent; color: inherit; font-family: inherit; font-weight: 500; font-size: 19px; line-height: 1.3; }
+.note-row input:focus { outline: none; background: rgba(255, 255, 255, .45); }
+.note-row input::placeholder { color: inherit; opacity: .5; }
+.note-row.is-head input { font-weight: 700; font-size: 21px; }
+.note-row.is-done input { text-decoration: line-through; opacity: .6; }
+.note-check { flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
+.note-check::before { content: ''; grid-area: 1 / 1; width: 24px; height: 24px; border: 2.5px solid currentColor; border-radius: 6px; }
+.note-check > svg { grid-area: 1 / 1; }
+.note-check.is-none { width: 8px; }
+.note-check.is-none::before { display: none; }
+.note-add { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 12px; border: 0; background: none; color: inherit; font-family: inherit; font-weight: 600; font-size: 17px;  opacity: .75; cursor: pointer; }
+.note-sheet-text { flex: 1; min-height: 180px; margin: 0; padding: 14px 16px; border: 0; resize: none; background: transparent; color: inherit; font-family: inherit; font-weight: 500; font-size: 19px; line-height: 1.4; }
+.note-sheet-text:focus { outline: none; }
+
 .hud { position: absolute; bottom: 12px; z-index: 10; display: flex; align-items: flex-end; gap: 8px; pointer-events: none; }
 .hud > * { pointer-events: auto; }
 .hud-left { left: 36px; }

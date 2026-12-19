@@ -27,6 +27,7 @@ import { initials, Menu, Segmented, Switch, toast, toastError } from './kit';
 import { AuthDialog, EquationPanel, Model3DPanel, ShareDialog } from './panels';
 import { PagesPanel } from './PagesPanel';
 import { LayersPanel } from './LayersPanel';
+import { NoteSheet } from './NoteSheet';
 import { go } from '../router';
 import { checkCount, isChecklist, sortByAisle, tidyNotes, toggleList } from '../engine/notes';
 
@@ -82,6 +83,9 @@ const TOOLS: { tool: Tool; label: string; key: string; icon: React.ReactNode }[]
 
 type PanelState = null | { k: 'equation'; tex: string; editId?: string; replaceIds?: string[] } | { k: 'model3d' } | { k: 'layers' } | { k: 'pages' };
 let clipboard: El[] = [];
+
+/** El editor de nota grande: en pantallas táctiles, o si en la hoja la letra saldría de menos de 16 px. */
+const bigNoteEditor = (zoom: number) => window.matchMedia('(pointer: coarse)').matches || NOTE_FONT * zoom < 16;
 
 /** «Nota», o cuántas casillas lleva marcadas si es una lista. */
 function noteCountText(text: string): string { const c = checkCount(text); return c.total ? `Lista · ${c.done} de ${c.total}` : 'Nota'; }
@@ -229,7 +233,7 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
   const insertNote = () => {
     if (blocked()) return;
     // con la hoja muy alejada (un teléfono) la nota saldría ilegible: se acerca hasta poder escribir en ella
-    const st = stageRef.current!; if (st.cam.z * NOTE_SIDE < 150) st.setZoom(220 / NOTE_SIDE);
+    const st = stageRef.current!; if (!bigNoteEditor(st.cam.z) && st.cam.z * NOTE_SIDE < 150) st.setZoom(220 / NOTE_SIDE);
     const [px, py] = place(NOTE_SIDE, NOTE_SIDE); const g = ui.grid ? CM / 2 : 1;
     const el: NoteEl = board.onLayer({ id: uid(), type: 'note', x: Math.round(px / g) * g, y: Math.round(py / g) * g, w: NOTE_SIDE, h: NOTE_SIDE, text: '', color: ui.noteColor });
     board.add([el]); afterInsert(el);
@@ -638,6 +642,8 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
           const note = textEdit.id ? board.get(textEdit.id) : undefined;
           if (note?.type === 'note') {
             const [nx, ny] = stage.toScreen(note.x, note.y); const z = stage.cam.z; const c = noteColors(note.color, paper.dark);
+            // en el celular, o con la hoja tan alejada que la letra no se leería, se escribe en el editor grande
+            if (bigNoteEditor(z)) return <NoteSheet value={textEdit.value} fill={c.fill} ink={c.ink} onChange={(v) => setTextEdit({ ...textEdit, value: v })} onDone={commitText} onCancel={() => setTextEdit(null)} />;
             return (
               <textarea className="text-edit is-note" autoFocus value={textEdit.value} placeholder="Escribe la nota… «[ ] » hace una casilla y «# » un título" aria-label="Texto de la nota"
                 style={{ left: nx, top: ny, width: note.w * z, height: note.h * z, fontSize: NOTE_FONT * z, fontFamily: TEXT_FONT, color: c.ink, background: c.fill, ['--pad' as string]: `${NOTE_PAD * z}px` }}
