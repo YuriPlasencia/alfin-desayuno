@@ -84,8 +84,12 @@ const TOOLS: { tool: Tool; label: string; key: string; icon: React.ReactNode }[]
 type PanelState = null | { k: 'equation'; tex: string; editId?: string; replaceIds?: string[] } | { k: 'model3d' } | { k: 'layers' } | { k: 'pages' };
 let clipboard: El[] = [];
 
-/** El editor de nota grande: en pantallas táctiles, o si en la hoja la letra saldría de menos de 16 px. */
-const bigNoteEditor = (zoom: number) => window.matchMedia('(pointer: coarse)').matches || NOTE_FONT * zoom < 16;
+/**
+ * El editor de nota grande: en cualquier equipo con pantalla táctil o angosta, o si sobre la hoja
+ * la letra saldría de menos de 22 px. Escribir encima de la nota queda para la computadora con la hoja cerca.
+ */
+const bigNoteEditor = (zoom: number) =>
+  window.matchMedia('(any-pointer: coarse)').matches || navigator.maxTouchPoints > 0 || window.innerWidth < 900 || NOTE_FONT * zoom < 22;
 
 /** «Nota», o cuántas casillas lleva marcadas si es una lista. */
 function noteCountText(text: string): string { const c = checkCount(text); return c.total ? `Lista · ${c.done} de ${c.total}` : 'Nota'; }

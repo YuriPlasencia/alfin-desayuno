@@ -32,6 +32,7 @@ export function NoteSheet({ value, fill, ink, onChange, onDone, onCancel }: {
   const rows = rowsOf(value);
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
   const area = useRef<HTMLTextAreaElement>(null);
+  const sheet = useRef<HTMLElement>(null);
   // a qué renglón (y en qué posición) llevar el cursor después de redibujar
   const [focus, setFocus] = useState<{ i: number; at: number | 'end' } | null>(() => (list ? { i: rows.length - 1, at: 'end' } : null));
   const inset = useKeyboardInset();
@@ -46,6 +47,15 @@ export function NoteSheet({ value, fill, ink, onChange, onDone, onCancel }: {
     setFocus(null);
   }, [focus]);
   useEffect(() => { if (!list) area.current?.focus(); }, [list]);
+  // si algo se llevó el foco al abrir, se devuelve al último renglón (o al texto)
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => {
+      if (sheet.current?.contains(document.activeElement)) return;
+      const last = inputs.current.filter(Boolean).pop();
+      (area.current ?? last)?.focus();
+    });
+    return () => cancelAnimationFrame(raf);
+  }, []);
 
   const set = (next: Row[], f?: { i: number; at: number | 'end' }) => { onChange(join(next)); if (f) setFocus(f); };
   const edit = (i: number, t: string) => set(rows.map((r, k) => (k === i ? { ...r, t } : r)));
@@ -89,8 +99,12 @@ export function NoteSheet({ value, fill, ink, onChange, onDone, onCancel }: {
   return (
     <>
       {/* tocar la hoja fuera del editor guarda, como al terminar */}
-      <div className="note-sheet-scrim" onPointerDown={(e) => { e.preventDefault(); onDone(); }} />
-      <section className="note-sheet" role="dialog" aria-label="Editar nota" style={{ ['--fill' as string]: fill, ['--ink' as string]: ink, bottom: inset }}>
+      {/* tras el toque que abre el editor, el celular manda un clic de ratón simulado que cae aquí:
+          sin preventDefault se llevaría el foco del renglón y el teclado se cerraría */}
+      <div className="note-sheet-scrim" onMouseDown={(e) => e.preventDefault()} onPointerDown={(e) => { e.preventDefault(); onDone(); }} />
+      <section ref={sheet} className="note-sheet" role="dialog"
+        // el editor aparece bajo el dedo: el clic simulado que sigue no debe quitarle el foco al renglón
+        onMouseDown={(e) => { const t = e.target as HTMLElement; if (!t.closest('input, textarea')) e.preventDefault(); }} aria-label="Editar nota" style={{ ['--fill' as string]: fill, ['--ink' as string]: ink, bottom: inset }}>
         <header className="note-sheet-head">
           <Segmented label="Tipo de nota" value={list ? 'lista' : 'texto'} options={[{ value: 'texto', label: 'Texto' }, { value: 'lista', label: 'Lista' }]}
             onChange={(v) => { if ((v === 'lista') !== list) { const t = toggleList(value); onChange(t); if (v === 'lista') setFocus({ i: t.split('\n').length - 1, at: 'end' }); } }} />

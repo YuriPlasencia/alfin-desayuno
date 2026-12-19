@@ -27,7 +27,7 @@ type Drag =
   | { k: 'draw'; pts: Pt[]; hold: number | null; snapped: ShapeEl | null; lastMove: Vec }
   | { k: 'erase'; ids: Set<string> }
   | { k: 'pan'; sx: number; sy: number; cam: Camera }
-  | { k: 'move'; start: Vec; before: El[]; moved: boolean }
+  | { k: 'move'; start: Vec; before: El[]; moved: boolean; /** nota que ya estaba seleccionada sola: un toque sin mover la abre para escribir */ edit?: string }
   | { k: 'resize'; before: El[]; ox: number; oy: number; hx: number; hy: number; free: boolean }
   | { k: 'marquee'; a: Vec; b: Vec; add: boolean }
   | { k: 'shape'; a: Vec; el: ShapeEl | null }
@@ -260,9 +260,10 @@ export class Stage {
     for (let i = els.length - 1; i >= 0; i--) if (hit(els[i], x, y, tol)) { target = els[i]; break; }
     if (target) {
       const ids = this.pick(target, alt);
+      const again = target.type === 'note' && !shift && b.selection.size === 1 && b.selection.has(target.id);
       if (shift) { const s = new Set(b.selection); const drop = s.has(target.id); for (const id of ids) if (drop) s.delete(id); else s.add(id); b.select(s); }
       else if (!b.selection.has(target.id)) b.select(ids);
-      this.drag = { k: 'move', start: [e.clientX, e.clientY], before: b.selected(), moved: false };
+      this.drag = { k: 'move', start: [e.clientX, e.clientY], before: b.selected(), moved: false, edit: again ? target.id : undefined };
     } else if (sb && contains(sb, x, y) && sel.length > 1) {
       this.drag = { k: 'move', start: [e.clientX, e.clientY], before: sel, moved: false };
     } else {
@@ -430,7 +431,11 @@ export class Stage {
           const before = d.before.filter((el) => !stays(el, b.get(el.id)));
           b.commit(before, before.map((el) => b.get(el.id)!));
         }
-        else if (!this.tapCheck(x, y) && dbl) this.doubleClick(x, y);
+        else if (!this.tapCheck(x, y)) {
+          const note = d.edit ? b.get(d.edit) : undefined;
+          if (note?.type === 'note' && !b.ui.readOnly) this.ev.editText({ id: note.id, x: note.x, y: note.y });
+          else if (dbl) this.doubleClick(x, y);
+        }
         break;
       }
       case 'resize': b.commit(d.before, d.before.map((el) => b.get(el.id)!).filter(Boolean)); break;
