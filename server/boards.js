@@ -256,6 +256,24 @@ export function mountBoards(app, { optionalUser, requireUser, tooManyAttempts, f
     }
   }))
 
+  // Sello de la biblioteca: cambia cuando se crea, edita o borra una pizarra propia o compartida.
+  // La lista de pizarras lo consulta cada pocos segundos (es pequeño) y solo se vuelve a pedir entera si cambió.
+  app.get('/api/library/rev', requireUser, handle((req) => {
+    const email = shareEmail(req.user)
+    const own = pdb.prepare('SELECT COUNT(*) n, COALESCE(MAX(updated), 0) m FROM boards WHERE owner_id = ?').get(req.user.id)
+    const folders = pdb.prepare('SELECT COUNT(*) n FROM folders WHERE owner_id = ?').get(req.user.id)
+    const shared = email
+      ? pdb
+          .prepare(
+            `SELECT COUNT(*) n, COALESCE(MAX(b.updated), 0) m FROM shares s
+               JOIN boards b ON (s.kind = 'board' AND b.id = s.target_id) OR (s.kind = 'folder' AND b.folder_id = s.target_id)
+              WHERE s.email = ?`,
+          )
+          .get(email)
+      : { n: 0, m: 0 }
+    return { rev: [own.n, own.m, folders.n, shared.n, shared.m].join('.') }
+  }))
+
   app.post('/api/folders', requireUser, handle((req) => {
     const name = String(req.body?.name || '').trim().slice(0, 80)
     if (!name) throw new HttpError(400, 'Ponle un nombre a la carpeta.')

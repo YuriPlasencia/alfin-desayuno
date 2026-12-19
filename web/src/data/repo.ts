@@ -49,6 +49,9 @@ export async function listLibrary(): Promise<Library> {
   return { folders: [...cf, ...lf], boards: [...cb, ...li].sort((a, b) => b.updatedAt - a.updatedAt), cloud };
 }
 
+/** Sello pequeño de la biblioteca en la nube: si cambia, hay algo nuevo que traer (otra pizarra, otra edición). */
+export const libraryRev = () => api<{ rev: string }>('GET', '/library/rev').then((r) => r.rev);
+
 export interface Template { key: string; title: string; hint: string; mode: Mode; paper: Paper; ruling: Ruling; /** nace con contenido (ver model/plantillas) y con este título */ named?: boolean }
 export const TEMPLATES: Template[] = [
   { key: 'mate', title: 'Clase de matemáticas', hint: 'Hoja milimetrada y renglón magnético', mode: 'mate', paper: 'blanco', ruling: 'milimetrado' },

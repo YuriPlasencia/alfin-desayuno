@@ -10,6 +10,7 @@ import { Editor } from './ui/Editor';
 import { Toasts, toast } from './ui/kit';
 import { checkSession, verifyLink } from './data/api';
 import { trackVisit } from './lib/visit';
+import { watchUpdates } from './lib/update';
 import { finishOpenRouter } from './ai/openrouter';
 
 function App() {
@@ -32,7 +33,7 @@ if (native) {
   void navigator.serviceWorker?.getRegistrations().then((rs) => rs.forEach((r) => void r.unregister()));
   void window.caches?.keys().then((ks) => ks.forEach((k) => void caches.delete(k)));
 } else if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  addEventListener('load', () => void navigator.serviceWorker.register('/sw.js', { scope: '/' }));
+  watchUpdates();
 }
 
 // El enlace del correo (/?verificar=<token>) abre la sesión y vuelve a la pizarra o carpeta de donde se pidió.

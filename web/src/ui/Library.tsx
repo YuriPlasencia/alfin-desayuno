@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { Cloud, CloudUpload, FolderClosed, FolderInput, FolderPlus, HardDrive, LayoutGrid, LogOut, MoreHorizontal, Pencil, Plus, Search, Share2, Sparkles, Gem, Trash2, Upload, Users } from 'lucide-react';
 import type { BoardMeta, Folder } from '../model/types';
 import { logout, useUser } from '../data/api';
-import { createBoard, createFolder, deleteBoard, deleteFolder, duplicateBoard, listLibrary, moveBoard, renameBoard, renameFolder, TEMPLATES, uploadToCloud, type Library as Lib, type Template } from '../data/repo';
+import { createBoard, createFolder, deleteBoard, deleteFolder, duplicateBoard, libraryRev, listLibrary, moveBoard, renameBoard, renameFolder, TEMPLATES, uploadToCloud, type Library as Lib, type Template } from '../data/repo';
 import { fromFile } from '../export';
 import { Dialog, initials, Menu, timeAgo, toast, toastError } from './kit';
 import { AuthDialog, ShareDialog } from './panels';
@@ -27,6 +27,19 @@ export function Library({ scope }: { scope: Scope }) {
 
   const refresh = useCallback(() => listLibrary().then(setLib).catch(toastError), []);
   useEffect(() => { void refresh(); }, [refresh, user?.id]);
+  // Lo hecho en otro equipo aparece solo: se pregunta al volver a la app y, con la lista a la vista, cada 10 s.
+  useEffect(() => {
+    if (!user?.id) return;
+    let last = '', alive = true;
+    const check = () => {
+      if (document.visibilityState !== 'visible') return;
+      void libraryRev().then((r) => { if (!alive) return; if (last && r !== last) void refresh(); last = r; }).catch(() => {});
+    };
+    check();
+    const t = setInterval(check, 10000);
+    document.addEventListener('visibilitychange', check); window.addEventListener('focus', check);
+    return () => { alive = false; clearInterval(t); document.removeEventListener('visibilitychange', check); window.removeEventListener('focus', check); };
+  }, [refresh, user?.id]);
   useEffect(() => { document.title = 'Juntay'; }, []);
 
   const scopeId = scope.k === 'folder' ? scope.id : null;

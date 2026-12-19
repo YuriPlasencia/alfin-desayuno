@@ -30,6 +30,7 @@ import { PagesPanel } from './PagesPanel';
 import { LayersPanel } from './LayersPanel';
 import { NoteSheet } from './NoteSheet';
 import { go } from '../router';
+import { saveBeforeReload } from '../lib/update';
 import { boardToText, checkCount, isChecklist, noteSections, noteToText, sortByAisle, tidyNotes, toggleList } from '../engine/notes';
 
 const MODES: { value: Mode; label: string }[] = [
@@ -93,6 +94,9 @@ let clipboard: El[] = [];
  */
 const bigNoteEditor = (_zoom: number) => true;
 
+/** Texto de una nota tal como se guarda: sin espacios ni casillas vacías al final. */
+const tidyNoteText = (v: string) => v.replace(/(\n\[ \] ?)+\s*$/, '').replace(/\s+$/, '');
+
 /** «Nota», o cuántas casillas lleva marcadas si es una lista. */
 function noteCountText(text: string): string { const c = checkCount(text); return c.total ? `Lista · ${c.done} de ${c.total}` : 'Nota'; }
 
@@ -129,7 +133,8 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
   const stageRef = useRef<Stage | null>(null);
   const [, setView] = useState(0);
   const [panel, setPanel] = useState<PanelState>(null);
-  const [textEdit, setTextEdit] = useState<{ id?: string; x: number; y: number; value: string } | null>(null);
+  /** `from`: la nota tal como estaba al abrir el editor (para «Cancelar» y para un solo paso de deshacer) */
+  const [textEdit, setTextEdit] = useState<{ id?: string; x: number; y: number; value: string; from?: NoteEl } | null>(null);
   const [dialog, setDialog] = useState<null | 'share' | 'auth' | 'ai' | 'plans'>(null);
   const myAI = useMyAI();
   const [where, setWhere] = useState(loaded.where);
@@ -148,7 +153,7 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
     let raf = 0;
     const s = new Stage(host.current!, board, {
       toast: (m, a) => toast(m, a),
-      editText: (req) => { const el = req.id ? board.get(req.id) : undefined; setTextEdit({ ...req, value: el?.type === 'text' || el?.type === 'note' ? el.text : '' }); },
+      editText: (req) => { const el = req.id ? board.get(req.id) : undefined; setTextEdit({ ...req, value: el?.type === 'text' || el?.type === 'note' ? el.text : '', from: el?.type === 'note' ? el : undefined }); },
       editLatex: (elId) => { const el = board.get(elId); if (el?.type === 'latex') setPanel({ k: 'equation', tex: el.tex, editId: elId }); },
       view: () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; setView((v) => v + 1); }); },
     });
@@ -169,6 +174,21 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
   const base = useRef<typeof board.doc>({ ...board.doc });
   const saving = useRef(false);
   /**
+   * Lo que se escribe en una nota pasa a la hoja mientras se escribe, no solo al tocar «Listo»: así se guarda
+   * y llega a los otros equipos aunque el editor siga abierto. El paso de deshacer se registra al terminar.
+   */
+  const textRef = useRef(textEdit); textRef.current = textEdit;
+  const writeNote = useCallback(() => {
+    const t = textRef.current; if (!t?.id || !t.from) return;
+    const el = board.get(t.id); const text = tidyNoteText(t.value);
+    if (el?.type === 'note' && el.text !== text) board.replace([{ ...el, text }], false);
+  }, [board]);
+  useEffect(() => {
+    if (!textEdit?.from) return;
+    const t = setTimeout(writeNote, 300);
+    return () => clearTimeout(t);
+  }, [textEdit, writeNote]);
+  /**
    * Trae lo que otro dispositivo guardó. Si aquí no hay nada pendiente, se muestra tal cual;
    * si lo hay, se une elemento por elemento y lo de aquí se guarda después encima.
    */
@@ -182,6 +202,7 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
     if (!dirty) savedVersion.current = board.contentVersion;
   }, [board, readOnly]);
   const flush = useCallback(async (forceThumb = false): Promise<boolean> => {
+    if (!readOnly) writeNote(); // lo último tecleado en una nota abierta
     if (readOnly || board.contentVersion === savedVersion.current) return true;
     if (saving.current) return false;
     const v = board.contentVersion; saving.current = true; setSave('saving');
@@ -199,7 +220,7 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
       if (e instanceof ApiError && e.status === 409) { saving.current = false; try { await pull(); } catch { /* se reintenta luego */ } setSave('dirty'); return false; }
       setSave('offline'); if (!(e instanceof ApiError && e.offline)) toastError(e); return false;
     } finally { saving.current = false; }
-  }, [board, readOnly, pull, pushPreview]);
+  }, [board, readOnly, pull, pushPreview, writeNote]);
   useEffect(() => {
     if (readOnly || board.contentVersion === savedVersion.current) return;
     setSave((s) => (s === 'offline' ? s : 'dirty'));
@@ -210,7 +231,9 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
     const retry = setInterval(() => { if (board.contentVersion !== savedVersion.current) void flush(); }, 8000);
     const hide = () => { if (document.visibilityState === 'hidden') void flush(true); };
     document.addEventListener('visibilitychange', hide);
-    return () => { clearInterval(retry); document.removeEventListener('visibilitychange', hide); void flush(true); };
+    // al salir se guarda lo pendiente; si hay versión nueva esperando, la recarga aguarda a ese guardado
+    const saved = saveBeforeReload(() => flush(true));
+    return () => { clearInterval(retry); document.removeEventListener('visibilitychange', hide); saved(); };
   }, [board, flush]);
   // una pizarra antigua con notas por encima del inicio: ya están dentro; se avisa y se guarda así
   useEffect(() => {
@@ -296,7 +319,7 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
     const [px, py] = freeSpot(NOTE_SIDE, NOTE_SIDE); const g = ui.grid ? CM / 2 : 1;
     const el: NoteEl = board.onLayer({ id: uid(), type: 'note', x: Math.round(px / g) * g, y: Math.round(py / g) * g, w: NOTE_SIDE, h: NOTE_SIDE, text: '', color: ui.noteColor });
     board.add([el]); afterInsert(el);
-    setTextEdit({ id: el.id, x: el.x, y: el.y, value: '' });
+    setTextEdit({ id: el.id, x: el.x, y: el.y, value: '', from: el });
   };
   const readDataUrl = (f: File) => new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => rej(new Error('No se pudo leer el archivo.')); r.readAsDataURL(f); });
   const insertFile = async (f: File) => {
@@ -348,14 +371,24 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
     finally { setBusy(''); }
   };
 
+  /** Deja la nota como estaba al abrir el editor; si era nueva y no tenía nada, se quita de la hoja. */
+  const cancelNote = (note: NoteEl, from?: NoteEl) => {
+    if (from && (note.text !== from.text || note.color !== from.color)) board.replace([{ ...note, text: from.text, color: from.color }], false);
+    if (!from?.text) board.remove([note.id]);
+  };
+
   const commitText = () => {
     const t = textEdit; if (!t) return;
     setTextEdit(null);
-    // sin espacios ni casillas vacías al final
-    const value = t.value.replace(/(\n\[ \] ?)+\s*$/, '').replace(/\s+$/, '');
+    const value = tidyNoteText(t.value);
     if (t.id) {
       const el = board.get(t.id);
-      if (el?.type === 'note') { if (value !== el.text) board.replace([{ ...el, text: value }]); } // una nota en blanco sigue siendo una nota
+      if (el?.type === 'note') { // una nota en blanco sigue siendo una nota
+        // el texto ya está en la hoja (se fue poniendo al escribir): aquí queda como un solo paso de deshacer
+        const from = t.from ?? el, after = { ...el, text: value };
+        if (value !== el.text) board.replace([after], false);
+        if (from.text !== value || from.color !== el.color) board.commit([{ ...el, text: from.text, color: from.color }], [after]);
+      }
       else if (el?.type === 'text') { if (!value) board.remove([t.id]); else if (value !== el.text) board.replace([{ ...el, text: value }]); }
     } else if (value) {
       const el: TextEl = board.onLayer({ id: uid(), type: 'text', x: t.x, y: t.y - ui.fontSize * 0.6, text: value, color: ui.color, fontSize: ui.fontSize });
@@ -653,7 +686,7 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
               <Switch on={!!single.dash} label="Discontinuo" onChange={(v) => board.replace([{ ...single, dash: v || undefined }])} />
             </>)}
             {single?.type === 'note' && (<>
-              <button type="button" className="btn" onClick={() => setTextEdit({ id: single.id, x: single.x, y: single.y, value: single.text })}><Type size={16} />Editar texto</button>
+              <button type="button" className="btn" onClick={() => setTextEdit({ id: single.id, x: single.x, y: single.y, value: single.text, from: single.type === 'note' ? single : undefined })}><Type size={16} />Editar texto</button>
               <button type="button" className={'btn' + (isChecklist(single.text) ? ' is-accent' : '')} aria-pressed={isChecklist(single.text)} title="Lista: cada renglón con su casilla, que se marca con un toque" onClick={() => board.replace([{ ...single, text: toggleList(single.text) }])}><ListChecks size={16} />Lista</button>
               <button type="button" className="btn" title="Enviar esta nota como texto por WhatsApp u otra app" onClick={() => void sendText(noteToText(single.text))}><Send size={16} />Enviar</button>
               {isChecklist(single.text) && <button type="button" className="btn" title="Ordena la lista como se recorre el mercado: frutas, carnes, abarrotes, limpieza…" onClick={() => { const t = sortByAisle(single.text); if (t !== single.text) board.replace([{ ...single, text: t }]); else toast('La lista ya está por pasillos'); }}><ShoppingBasket size={16} />Por pasillo</button>}
@@ -735,11 +768,11 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
             // en el celular, o con la hoja tan alejada que la letra no se leería, se escribe en el editor grande
             if (bigNoteEditor(z)) return <NoteSheet value={textEdit.value} fill={c.fill} ink={c.ink} onChange={(v) => setTextEdit({ ...textEdit, value: v })} onDone={() => {
                 // una nota nueva que se deja en blanco no se queda en la hoja
-                if (!textEdit.value.trim() && !note.text) { setTextEdit(null); board.remove([note.id]); return; }
+                if (!textEdit.value.trim() && !textEdit.from?.text) { setTextEdit(null); cancelNote(note, textEdit.from); return; }
                 commitText(); const n = board.get(note.id); if (n) stage.focusBox(bbox(n));
-              }} onCancel={() => { setTextEdit(null); if (!note.text) board.remove([note.id]); }}
+              }} onCancel={() => { setTextEdit(null); cancelNote(note, textEdit.from); }}
               papers={NOTE_PAPERS.map((color) => ({ color, fill: noteColors(color, paper.dark).fill, name: INK_NAMES[color] ?? color }))} paper={note.color}
-              onPaper={(color) => { board.replace([{ ...note, color }]); board.setUi({ noteColor: color }); }}
+              onPaper={(color) => { board.replace([{ ...note, color }], false); board.setUi({ noteColor: color }); }}
               onAnother={() => { commitText(); insertNote(); }}
               onSend={(text) => void sendText(noteToText(text))}
               onTop={(top) => stage.focusBox(bbox(note), Math.max(0, host.current!.getBoundingClientRect().bottom - top))} />;
