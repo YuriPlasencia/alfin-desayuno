@@ -73,6 +73,22 @@ const KEYS = AISLES.flatMap(([name, ks], order) => ks.map((k) => ({ k, name, ord
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const RX = new Map(KEYS.map(({ k }) => [k, new RegExp(`(^|[^a-z])${esc(k)}${k.length <= 3 ? '(s|es)?($|[^a-z])' : ''}`)]));
 
+/** Lo que más se compra, para ofrecerlo con un toque al armar la lista. */
+const STAPLES = ['Pan', 'Leche', 'Huevos', 'Arroz', 'Azúcar', 'Aceite', 'Pollo', 'Papa', 'Cebolla', 'Tomate', 'Limón', 'Plátanos', 'Fideos', 'Atún', 'Queso', 'Mantequilla', 'Yogur', 'Café', 'Avena', 'Lentejas', 'Zanahoria', 'Ajo', 'Palta', 'Manzanas', 'Carne', 'Pescado', 'Sal', 'Galletas', 'Agua', 'Gaseosa', 'Jamón', 'Camote', 'Choclo', 'Culantro', 'Papel higiénico', 'Detergente', 'Jabón', 'Champú', 'Pasta dental', 'Lejía', 'Pañales', 'Mermelada', 'Menestras', 'Frutas', 'Verduras'];
+/**
+ * Productos para sugerir: los que empiezan como lo que se está escribiendo (`typed`) y aún no están en la lista.
+ */
+export function suggestItems(typed: string, have: string[], max = 12): string[] {
+  const t = fold(typed.trim()); const got = new Set(have.map((h) => fold(h.trim())));
+  return STAPLES.filter((s) => { const f = fold(s); return !got.has(f) && f !== t && (!t || f.startsWith(t) || f.split(' ').some((w) => w.startsWith(t))); }).slice(0, max);
+}
+/** ¿Parece una lista de compras? (por su título o porque trae productos conocidos) */
+export function isShopping(text: string): boolean {
+  const ps = text.split('\n').map(noteParagraph);
+  if (ps.some((p) => p.kind === 'head' && /mercado|compra|super|bodega|feria|canasta/.test(fold(p.t)))) return true;
+  return ps.some((p) => (p.kind === 'todo' || p.kind === 'done') && !!aisleOf(p.t));
+}
+
 /** Pasillo de un producto, o null si no se reconoce. */
 export function aisleOf(item: string): { name: string; order: number } | null {
   const t = fold(item);

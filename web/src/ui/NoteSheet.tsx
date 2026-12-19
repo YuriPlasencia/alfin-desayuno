@@ -3,9 +3,9 @@
 // Abajo, una barra actúa sobre el renglón donde está el cursor: subir, bajar, título, borrar, agregar.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDown, ArrowUp, Check, Heading, ListX, Plus, ShoppingBasket, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, Heading, ListX, Plus, Send, ShoppingBasket, Trash2, X } from 'lucide-react';
 import { noteParagraph, type NoteLine } from '../engine/geom';
-import { checkCount, isChecklist, sortByAisle, toggleList } from '../engine/notes';
+import { checkCount, isChecklist, isShopping, sortByAisle, suggestItems, toggleList } from '../engine/notes';
 import { Segmented } from './kit';
 
 type Kind = NoteLine['kind'];
@@ -26,7 +26,9 @@ function useVisibleViewport(): { top: number; height: number; width: number } {
   return v;
 }
 
-export function NoteSheet({ value, fill, ink, onChange, onDone, onCancel, onTop, papers, paper, onPaper, onAnother }: {
+export function NoteSheet({ value, fill, ink, onChange, onDone, onCancel, onTop, papers, paper, onPaper, onAnother, onSend }: {
+  /** manda lo escrito como texto por WhatsApp u otra app */
+  onSend?: (text: string) => void;
   value: string; fill: string; ink: string;
   /** papeles para elegir: `color` es el de la nota y `fill` cómo se ve sobre esta hoja */
   papers?: { color: string; fill: string; name: string }[]; paper?: string; onPaper?: (color: string) => void;
@@ -112,6 +114,22 @@ export function NoteSheet({ value, fill, ink, onChange, onDone, onCancel, onTop,
     const next = [...rows]; [next[i], next[j]] = [next[j], next[i]];
     set(next, { i: j, at: 'end' });
   };
+  /** Pone un producto sugerido: completa el renglón donde se escribe (o agrega uno) y deja otro listo debajo. */
+  const pick = (name: string) => {
+    const c = cur >= 0 && cur < rows.length ? cur : -1;
+    const fill = c >= 0 && rows[c].kind === 'todo' && (!rows[c].t.trim() || suggestItems(rows[c].t, []).includes(name));
+    const i = fill ? c : rows.length;
+    const next = fill ? rows.map((r, k) => (k === c ? { ...r, t: name } : r)) : [...rows, { kind: 'todo' as Kind, t: name }];
+    const blank = next[i + 1] && next[i + 1].kind === 'todo' && !next[i + 1].t;
+    set(blank ? next : [...next.slice(0, i + 1), { kind: 'todo', t: '' }, ...next.slice(i + 1)], { i: i + 1, at: 0 });
+  };
+  /** «Listo»: las casillas vacías que quedaron al final no se guardan. */
+  const finish = () => {
+    let n = rows.length;
+    while (list && n > 1 && rows[n - 1].kind === 'todo' && !rows[n - 1].t.trim()) n--;
+    if (n < rows.length) set(rows.slice(0, n));
+    onDone();
+  };
   const toggleHead = (i: number) => set(rows.map((r, k) => (k === i ? { ...r, kind: r.kind === 'head' ? 'todo' : 'head' } : r)), { i, at: 'end' });
 
   const keyDown = (i: number, e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -153,12 +171,18 @@ export function NoteSheet({ value, fill, ink, onChange, onDone, onCancel, onTop,
   // los botones no deben quitarle el cursor al renglón: así el teclado no se cierra al tocarlos
   const keep = { onPointerDown: (e: React.PointerEvent) => e.preventDefault(), onMouseDown: (e: React.MouseEvent) => e.preventDefault() };
   const at = cur >= 0 && cur < rows.length ? cur : -1;
+  const shop = list && isShopping(value);
+  // lo que coincide con lo que se escribe; si el renglón ya está completo, las sugerencias generales
+  const have = rows.map((r) => r.t);
+  const typed = at >= 0 && rows[at].kind === 'todo' ? suggestItems(rows[at].t, have) : [];
+  const tips = !shop ? [] : typed.length ? typed : suggestItems('', have);
   const extras = (<>
     {papers && onPaper && (
       <div className="note-papers" role="radiogroup" aria-label="Color de la nota">
         {papers.map((p) => <button key={p.color} type="button" role="radio" aria-checked={p.color === paper} aria-label={p.name} title={p.name} className={'note-paper' + (p.color === paper ? ' is-on' : '')} style={{ ['--c' as string]: p.fill }} {...keep} onClick={() => onPaper(p.color)} />)}
       </div>
     )}
+    {onSend && <button type="button" className="btn is-quiet" title="Enviar lo escrito por WhatsApp u otra app" disabled={!value.trim()} {...keep} onClick={() => onSend(value)}><Send size={18} />Enviar</button>}
     {onAnother && <button type="button" className="btn is-quiet" title="Guarda esta nota y abre otra en blanco" disabled={!value.trim()} {...keep} onClick={onAnother}><Plus size={18} />Otra nota</button>}
   </>);
 
@@ -175,7 +199,7 @@ export function NoteSheet({ value, fill, ink, onChange, onDone, onCancel, onTop,
           <Segmented label="Tipo de nota" value={list ? 'lista' : 'texto'} options={[{ value: 'texto', label: 'Texto' }, { value: 'lista', label: 'Lista' }]}
             onChange={(v) => { if ((v === 'lista') !== list) { const t = toggleList(value); onChange(t); if (v === 'lista') setFocus({ i: t.split('\n').length - 1, at: 'end' }); } }} />
           {list && <span className="note-sheet-count">{count.done} de {count.total}</span>}
-          <button type="button" className="btn is-primary" {...keep} onClick={onDone}><Check size={18} />Listo</button>
+          <button type="button" className="btn is-primary" {...keep} onClick={finish}><Check size={18} />Listo</button>
         </header>
         {list ? (<>
           <div className="note-sheet-rows" ref={body}>
@@ -191,6 +215,11 @@ export function NoteSheet({ value, fill, ink, onChange, onDone, onCancel, onTop,
             ))}
             <button type="button" className="note-add" {...keep} onClick={() => insertAfter(rows.length - 1)}><Plus size={20} />Agregar</button>
           </div>
+          {shop && tips.length > 0 && (
+            <div className="note-tips" aria-label="Productos para agregar con un toque">
+              {tips.map((t) => <button key={t} type="button" className="note-tip" {...keep} onClick={() => pick(t)}><Plus size={14} />{t}</button>)}
+            </div>
+          )}
           <footer className="note-sheet-bar" aria-label="Acciones del renglón">
             <button type="button" className="icon-btn" aria-label="Subir renglón" title="Subir renglón" disabled={at <= 0} {...keep} onClick={() => moveRow(at, -1)}><ArrowUp size={22} /></button>
             <button type="button" className="icon-btn" aria-label="Bajar renglón" title="Bajar renglón" disabled={at < 0 || at >= rows.length - 1} {...keep} onClick={() => moveRow(at, 1)}><ArrowDown size={22} /></button>

@@ -15,7 +15,7 @@ import {
   signInVerified,
   upsertGoogleUser,
 } from './platform.js'
-import { mountBoards } from './boards.js'
+import { boardCard, mountBoards } from './boards.js'
 import { mountAdmin } from './admin.js'
 import { linkVisitor, mountVisits } from './visits.js'
 import { EMAIL_VERIFY, checkLoginCode, sendLoginCode } from './mail.js'
@@ -357,6 +357,24 @@ if (fs.existsSync(DIST)) {
   app.use(express.static(DIST, { index: false }))
   app.get('/privacidad', (_req, res) => res.sendFile(path.join(DIST, 'privacidad.html')))
   app.get('/terminos', (_req, res) => res.sendFile(path.join(DIST, 'terminos.html')))
+  // Enlace de una pizarra (/b/<id>): la misma web, pero con el título y la imagen de esa pizarra en la
+  // vista previa que arman WhatsApp y otras apps al pegar el enlace. La web luego pasa a su ruta #/b/<id>.
+  const INDEX_HTML = fs.readFileSync(path.join(DIST, 'index.html'), 'utf8')
+  const attr = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  app.get('/b/:id', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store')
+    let card = null
+    try { card = boardCard(req.params.id) } catch (e) { console.error('[vista previa]', e) }
+    if (!card) return res.type('html').send(INDEX_HTML)
+    const url = `https://juntay.pe/b/${req.params.id}`
+    const meta = (prop, value) => (html) => html.replace(new RegExp(`(<meta property="${prop}" content=")[^"]*(")`), (_m, a, z) => a + attr(value) + z)
+    let html = [meta('og:url', url), meta('og:title', card.title), meta('og:description', card.description)].reduce((h, f) => f(h), INDEX_HTML)
+    if (card.image) {
+      html = meta('og:image', `https://juntay.pe/api/boards/${req.params.id}/preview.jpg?v=${card.version}`)(html)
+        .replace('<meta property="og:locale"', '<meta property="og:image:width" content="1200" />\n    <meta property="og:image:height" content="630" />\n    <meta name="twitter:card" content="summary_large_image" />\n    <meta property="og:locale"')
+    }
+    res.type('html').send(html)
+  })
   app.use((req, res, next) => {
     if (req.method !== 'GET' || req.path.startsWith('/api')) return next()
     res.sendFile(path.join(DIST, 'index.html'))

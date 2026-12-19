@@ -45,6 +45,8 @@ pdb.exec(`
   CREATE INDEX IF NOT EXISTS folders_owner ON folders (owner_id);
 `)
 
+try { pdb.exec('ALTER TABLE boards ADD COLUMN preview TEXT') } catch { /* ya existe */ }
+
 class HttpError extends Error {
   constructor(status, message) {
     super(message)
@@ -118,6 +120,30 @@ function needTarget(user, kind, targetId) {
 }
 
 const ownerNameSql = "COALESCE(NULLIF(u.name, ''), u.email)"
+
+/**
+ * Título, resumen e imagen de una pizarra para la vista previa de su enlace (WhatsApp, Facebook…).
+ * Solo si su dueño activó el enlace público; si no, null y se muestra la tarjeta general de Juntay.
+ */
+export function boardCard(id) {
+  if (!/^[\w-]{6,40}$/.test(String(id))) return null
+  const b = pdb.prepare('SELECT title, doc, preview, thumb, link_role, updated FROM boards WHERE id = ?').get(id)
+  if (!b?.link_role) return null
+  let description = ''
+  try {
+    const els = JSON.parse(b.doc).els || []
+    const lines = []
+    for (const e of els) {
+      if (e.type !== 'note' && e.type !== 'text') continue
+      for (const raw of String(e.text || '').split('\n')) {
+        const t = raw.replace(/^(\[[ xX]\]|#)\s*/, '').trim()
+        if (t && t !== b.title) lines.push(t)
+      }
+    }
+    description = lines.slice(0, 12).join(' · ').slice(0, 180)
+  } catch { /* sin resumen */ }
+  return { title: b.title, description: description || 'Ábrela para verla completa en Juntay.', image: !!(b.preview || b.thumb), version: b.updated }
+}
 
 /** Resumen para el panel /admin. */
 export function boardsSummary(days) {
@@ -271,10 +297,29 @@ export function mountBoards(app, { optionalUser, requireUser, tooManyAttempts, f
       rev: board.rev,
       updatedAt: board.updated,
       folderId: board.folder_id,
+      link: !!board.link_role,
       folder: folder ? { ...folder } : null,
       ownerName: owner?.name || owner?.email || '',
     }
   }))
+
+  // Imagen que acompaña al enlace cuando se manda por WhatsApp: lo que hay en la pizarra, no el logo.
+  app.put('/api/boards/:id/preview', requireUser, handle((req, p) => {
+    needBoard(req.user, p.id, 'editor')
+    const img = req.body?.image
+    if (typeof img !== 'string' || !img.startsWith('data:image/jpeg;base64,') || img.length > 700_000) throw new HttpError(400, 'Imagen no válida.')
+    pdb.prepare('UPDATE boards SET preview = ? WHERE id = ?').run(img, p.id)
+    return { ok: true }
+  }))
+  // Pública solo si la pizarra tiene activado «cualquiera con el enlace puede ver».
+  app.get('/api/boards/:id/preview.jpg', (req, res) => {
+    const b = pdb.prepare('SELECT preview, thumb, link_role FROM boards WHERE id = ?').get(req.params.id)
+    const m = b?.link_role ? /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(b.preview || b.thumb || '') : null
+    if (!m) return res.status(404).end()
+    res.setHeader('Content-Type', m[1])
+    res.setHeader('Cache-Control', 'public, max-age=300')
+    res.end(Buffer.from(m[2], 'base64'))
+  })
 
   app.get('/api/boards/:id/rev', optionalUser, handle((req, p) => ({ rev: needBoard(req.user, p.id, 'viewer').board.rev })))
 

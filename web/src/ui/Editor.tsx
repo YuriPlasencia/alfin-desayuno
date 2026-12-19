@@ -21,8 +21,8 @@ import { canReadLatex, NeedAI, pagesLeftText, readLatex } from '../ai/read';
 import { useMyAI } from '../ai/myai';
 import { MyAIDialog } from './MyAI';
 import { PlansDialog } from './Plans';
-import { boardFolder, boardRev, duplicateBoard, loadBoard, saveBoard, uploadToCloud, type Loaded } from '../data/repo';
-import { saveBlob, thumbnail, toFile, toLatexDoc, toPDF, toPNG } from '../export';
+import { boardFolder, boardRev, duplicateBoard, loadBoard, saveBoard, savePreview, uploadToCloud, type Loaded } from '../data/repo';
+import { saveBlob, sharePreview, thumbnail, toFile, toLatexDoc, toPDF, toPNG } from '../export';
 import { handwritingBlocks, readHandwriting, type Reading } from '../export/handwriting';
 import { initials, Menu, Segmented, Switch, toast, toastError } from './kit';
 import { AuthDialog, EquationPanel, Model3DPanel, ShareDialog } from './panels';
@@ -112,6 +112,7 @@ export function Editor({ id }: { id: string }) {
     <div className="center-note">
       <h1>No se pudo abrir</h1>
       <p>{state.message}</p>
+      {state.needLogin && <p className="muted">Si te mandaron este enlace, pídele a esa persona que en «Compartir» toque «Enviar enlace»: así se abre sin cuenta.</p>}
       <div className="row">
         {state.needLogin && !user && <button className="btn is-primary" onClick={() => setAuth(true)}>Iniciar sesión</button>}
         <button className="btn" onClick={() => go('/')}>Ir a mis pizarras</button>
@@ -159,6 +160,13 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
   // ---- guardado -----------------------------------------------------------
   const whereRef = useRef(where); whereRef.current = where;
   // Última versión en común con el servidor: contra ella se sabe qué cambió aquí al unir con otro dispositivo.
+  // Con el enlace público encendido, se mantiene al día la imagen que WhatsApp enseña junto al enlace.
+  const linkOn = useRef(!!loaded.link); const lastPreview = useRef(0);
+  const pushPreview = useCallback(async () => {
+    if (whereRef.current !== 'cloud') return;
+    lastPreview.current = Date.now();
+    try { const img = await sharePreview(board.doc); if (img) await savePreview(board.doc.id, img); } catch { /* la próxima vez */ }
+  }, [board]);
   const base = useRef<typeof board.doc>({ ...board.doc });
   const saving = useRef(false);
   /**
@@ -185,13 +193,14 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
       rev.current = await saveBoard(board.doc, whereRef.current, thumb, rev.current);
       base.current = sent;
       savedVersion.current = v; setSave(board.contentVersion === v ? 'saved' : 'dirty');
+      if (linkOn.current && (forceThumb || Date.now() - lastPreview.current > 20000)) void pushPreview();
       return true;
     } catch (e) {
       // otro dispositivo guardó antes: se une con lo suyo y se vuelve a guardar
       if (e instanceof ApiError && e.status === 409) { saving.current = false; try { await pull(); } catch { /* se reintenta luego */ } setSave('dirty'); return false; }
       setSave('offline'); if (!(e instanceof ApiError && e.offline)) toastError(e); return false;
     } finally { saving.current = false; }
-  }, [board, readOnly, pull]);
+  }, [board, readOnly, pull, pushPreview]);
   useEffect(() => {
     if (readOnly || board.contentVersion === savedVersion.current) return;
     setSave((s) => (s === 'offline' ? s : 'dirty'));
@@ -343,7 +352,8 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
   const commitText = () => {
     const t = textEdit; if (!t) return;
     setTextEdit(null);
-    const value = t.value.replace(/\s+$/, '');
+    // sin espacios ni casillas vacías al final
+    const value = t.value.replace(/(\n\[ \] ?)+\s*$/, '').replace(/\s+$/, '');
     if (t.id) {
       const el = board.get(t.id);
       if (el?.type === 'note') { if (value !== el.text) board.replace([{ ...el, text: value }]); } // una nota en blanco sigue siendo una nota
@@ -723,6 +733,7 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
               papers={NOTE_PAPERS.map((color) => ({ color, fill: noteColors(color, paper.dark).fill, name: INK_NAMES[color] ?? color }))} paper={note.color}
               onPaper={(color) => { board.replace([{ ...note, color }]); board.setUi({ noteColor: color }); }}
               onAnother={() => { commitText(); insertNote(); }}
+              onSend={(text) => void sendText(noteToText(text))}
               onTop={(top) => stage.focusBox(bbox(note), Math.max(0, host.current!.getBoundingClientRect().bottom - top))} />;
             return (
               <textarea className="text-edit is-note" autoFocus value={textEdit.value} placeholder="Escribe la nota… «[ ] » hace una casilla y «# » un título" aria-label="Texto de la nota"
@@ -791,7 +802,7 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
       {dialog === 'auth' && <AuthDialog reason="Compartir y leer tu letra con la IA de Juntay usan tu cuenta. Lo demás funciona sin ella." onClose={() => setDialog(null)} />}
       {dialog === 'ai' && <MyAIDialog onClose={() => setDialog(null)} onLogin={user ? undefined : () => setDialog('auth')} />}
       {dialog === 'plans' && <PlansDialog onClose={() => setDialog(null)} onLogin={user ? undefined : () => setDialog('auth')} onMyAI={() => setDialog('ai')} />}
-      {dialog === 'share' && <ShareDialog kind="board" id={doc.id} title={doc.title} onClose={() => setDialog(null)} />}
+      {dialog === 'share' && <ShareDialog kind="board" id={doc.id} title={doc.title} onClose={() => setDialog(null)} onLink={async (on) => { linkOn.current = on; if (on) { await flush(true); await pushPreview(); } }} />}
     </div>
   );
 }

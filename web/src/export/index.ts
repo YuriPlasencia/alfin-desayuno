@@ -73,6 +73,32 @@ export async function thumbnail(doc: BoardDoc): Promise<string | null> {
   } catch { return null; }
 }
 
+/**
+ * Imagen para la vista previa del enlace (1200 × 630): lo primero que hay escrito en la pizarra, a buen
+ * tamaño para leerse en el chat, con el logo pequeño en una esquina.
+ */
+export async function sharePreview(doc: BoardDoc): Promise<string | null> {
+  try {
+    await Promise.race([prepare(doc), new Promise((r) => setTimeout(r, 1500))]);
+    const W = 1200, H = 630, pad = 40;
+    const boxes = layerView(doc).visible.map(bbox);
+    const all = boxOf(layerView(doc).visible);
+    const top = all ? Math.max(0, Math.floor(all.y / doc.page.h)) * doc.page.h : 0;
+    const inPage = boxes.filter((b) => b.y < top + doc.page.h && b.y + b.h > top);
+    let x0 = 0, x1 = doc.page.w, y0 = top;
+    if (inPage.length) { x0 = Math.min(...inPage.map((b) => b.x)); x1 = Math.max(...inPage.map((b) => b.x + b.w)); y0 = Math.min(...inPage.map((b) => b.y)); }
+    const w = Math.min(doc.page.w, Math.max(560, x1 - x0 + pad * 2)), h = w * H / W;
+    const x = Math.max(0, Math.min(doc.page.w - w, (x0 + x1) / 2 - w / 2)), y = Math.max(top, y0 - pad);
+    const cv = renderRegion(doc, { x, y, w, h }, W / w);
+    const g = cv.getContext('2d');
+    if (g) {
+      const logo = await new Promise<HTMLImageElement | null>((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = '/icons/icon-192.png'; setTimeout(() => res(null), 1500); });
+      if (logo) { const s = 72, m = 24; g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.shadowColor = 'rgba(16,19,26,.3)'; g.shadowBlur = 10; g.drawImage(logo, cv.width - s - m, cv.height - s - m, s, s); g.restore(); }
+    }
+    return cv.toDataURL('image/jpeg', 0.82);
+  } catch { return null; }
+}
+
 const texEscape = (s: string) => s.replace(/\\/g, '\\textbackslash{}').replace(/([#$%&_{}])/g, '\\$1').replace(/~/g, '\\textasciitilde{}').replace(/\^/g, '\\textasciicircum{}');
 
 /**

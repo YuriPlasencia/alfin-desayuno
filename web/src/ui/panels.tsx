@@ -1,6 +1,6 @@
 // Paneles del editor: ecuación LaTeX, objeto 3D, y diálogos de cuenta y compartir.
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Copy, Link2, Trash2, Upload } from 'lucide-react';
+import { Copy, Send, Trash2, Upload } from 'lucide-react';
 import type { Model3DSource, Solid } from '../model/types';
 import { latexHasError, latexSvg, renderLatex } from '../engine/latex';
 import { compile } from '../engine/expr';
@@ -255,23 +255,45 @@ export function AuthDialog({ reason, onClose }: { reason?: string; onClose: () =
 }
 
 // ---- compartir ------------------------------------------------------------
-export function ShareDialog({ kind, id, title, onClose }: { kind: 'board' | 'folder'; id: string; title: string; onClose: () => void }) {
+export function ShareDialog({ kind, id, title, onClose, onLink }: { kind: 'board' | 'folder'; id: string; title: string; onClose: () => void; /** avisa cuando se enciende o apaga el enlace público; puede esperar a que la vista previa esté lista */ onLink?: (on: boolean) => void | Promise<void> }) {
   const [list, setList] = useState<Share[] | null>(null);
   const [link, setLink] = useState(false);
   const [email, setEmail] = useState(''); const [role, setRole] = useState<'viewer' | 'editor'>('viewer');
   const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
-  const load = () => shares.list(kind, id).then((r) => { setList(r.shares); setLink(r.linkRole === 'viewer'); }).catch((e) => { setError(e instanceof Error ? e.message : 'No se pudo cargar'); setList([]); });
+  const [more, setMore] = useState(false);
+  const load = () => shares.list(kind, id).then((r) => { setList(r.shares); if (r.shares.length) setMore(true); setLink(r.linkRole === 'viewer'); }).catch((e) => { setError(e instanceof Error ? e.message : 'No se pudo cargar'); setList([]); });
   useEffect(() => { void load(); }, [kind, id]); // eslint-disable-line react-hooks/exhaustive-deps
   const add = async (e: FormEvent) => {
-    e.preventDefault(); setBusy(true); setError('');
+    e.preventDefault(); setError('');
+    // un correo mal escrito no avisa: esa persona simplemente nunca recibiría el acceso
+    const typo = /\.(cpm|con|comm|vom|xom|cm|co m)$|@(gmial|gmai|gamil|gmal|hotmial|hotmal|outlok)\./i.exec(email.trim());
+    if (typo) { setError(`Revisa el correo: «${typo[0].replace('@', '')}» parece un error al escribir.`); return; }
+    setBusy(true);
     try { await shares.add(kind, id, email, role); setEmail(''); await load(); toast('Acceso concedido'); }
     catch (err) { setError(err instanceof Error ? err.message : 'No se pudo compartir'); }
     finally { setBusy(false); }
   };
-  const url = `${location.origin}${location.pathname}#/b/${id}`;
-  return (
-    <Dialog title={kind === 'board' ? 'Compartir pizarra' : 'Compartir carpeta'} onClose={onClose} wide>
-      <p className="share-target">{title}{kind === 'folder' && <span className="muted"> · todas sus pizarras, también las que añadas después</span>}</p>
+  const url = `${isNative() ? serverUrl() : location.origin}/b/${id}`;
+  const turnLink = async (v: boolean) => {
+    setLink(v);
+    try { await shares.setLink(id, v); await onLink?.(v); return true; } catch (e) { setLink(!v); toastError(e); return false; }
+  };
+  const copyLink = async () => {
+    setBusy(true);
+    try { if (!link && !(await turnLink(true))) return; await navigator.clipboard.writeText(url); toast('Enlace copiado: pégalo donde quieras'); }
+    catch (e) { toastError(e); } finally { setBusy(false); }
+  };
+  /** Un solo toque: deja el enlace abierto para quien lo reciba y lo manda por la app que se elija. */
+  const sendLink = async () => {
+    setBusy(true);
+    try {
+      if (!link && !(await turnLink(true))) return;
+      if (navigator.share) { try { await navigator.share({ title, url }); } catch (e) { if ((e as Error).name !== 'AbortError') toastError(e); } return; }
+      await navigator.clipboard.writeText(url); toast('Enlace copiado: pégalo en WhatsApp o donde quieras');
+    } catch (e) { toastError(e); }
+    finally { setBusy(false); }
+  };
+  const people = (<>
       <form onSubmit={add} className="share-add">
         <label className="field"><span>Correo de la persona</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="nombre@correo.com" required /></label>
         <label className="field"><span>Permiso</span>
@@ -293,16 +315,26 @@ export function ShareDialog({ kind, id, title, onClose }: { kind: 'board' | 'fol
           ))}
         </ul>
       )}
+  </>);
+  return (
+    <Dialog title={kind === 'board' ? 'Compartir pizarra' : 'Compartir carpeta'} onClose={onClose} wide>
+      <p className="share-target">{title}{kind === 'folder' && <span className="muted"> · todas sus pizarras, también las que añadas después</span>}</p>
       {kind === 'board' && (
         <div className="share-link">
-          <Switch on={link} label="Cualquiera con el enlace puede ver" onChange={(v) => { setLink(v); void shares.setLink(id, v).catch((e) => { setLink(!v); toastError(e); }); }} />
+          <button type="button" className="btn is-primary share-send" disabled={busy} onClick={() => void sendLink()}><Send size={20} />Enviar por WhatsApp u otra app</button>
+          <p className="muted share-note">{link ? 'Quien reciba el enlace ve la pizarra sin crear cuenta. No puede modificarla.' : 'Al enviarlo, quien reciba el enlace verá la pizarra sin crear cuenta. No podrá modificarla.'}</p>
           <div className="link-row">
-            <Link2 size={16} aria-hidden="true" /><input className="mono" readOnly value={url} aria-label="Enlace de la pizarra" onFocus={(e) => e.target.select()} />
-            <button type="button" className="btn" onClick={() => { void navigator.clipboard.writeText(url).then(() => toast('Enlace copiado')); }}><Copy size={16} />Copiar</button>
+            <button type="button" className="btn" disabled={busy} onClick={() => void copyLink()}><Copy size={16} />Copiar enlace</button>
+            {link && <button type="button" className="btn is-quiet" onClick={() => void turnLink(false)}>Dejar de compartir</button>}
           </div>
-          {!link && <small className="muted">Con el interruptor apagado, el enlace solo abre a las personas de la lista.</small>}
         </div>
       )}
+      {kind === 'board' ? (
+        <details className="share-more" open={more} onToggle={(e) => setMore(e.currentTarget.open)}>
+          <summary>Dar permiso a una persona para ver o editar{list?.length ? ` (${list.length})` : ''}</summary>
+          {people}
+        </details>
+      ) : people}
     </Dialog>
   );
 }

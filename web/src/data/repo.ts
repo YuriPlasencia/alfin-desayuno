@@ -84,13 +84,13 @@ async function saveLocal(doc: BoardDoc, thumb: string | null, folderId?: string 
 
 /** Carpeta de una pizarra tal como se enseña junto al título; null si es una pizarra suelta que te compartieron. */
 export type FolderRef = { id: string; name: string } | null;
-export interface Loaded { doc: BoardDoc; where: 'local' | 'cloud'; role: 'owner' | 'editor' | 'viewer'; rev: number; ownerName?: string; folder: FolderRef }
+export interface Loaded { /** cualquiera con el enlace puede verla */ link?: boolean; doc: BoardDoc; where: 'local' | 'cloud'; role: 'owner' | 'editor' | 'viewer'; rev: number; ownerName?: string; folder: FolderRef }
 
 export async function loadBoard(id: string): Promise<Loaded> {
   const local = await get<BoardDoc>(kDoc(id));
   if (local) return { doc: local, where: 'local', role: 'owner', rev: 0, folder: await localFolderOf(id) };
-  const r = await api<{ doc: BoardDoc; role: Loaded['role']; rev: number; ownerName: string; folder?: FolderRef }>('GET', '/boards/' + id);
-  return { doc: r.doc, where: 'cloud', role: r.role, rev: r.rev, ownerName: r.ownerName, folder: r.folder ?? null };
+  const r = await api<{ doc: BoardDoc; role: Loaded['role']; rev: number; ownerName: string; folder?: FolderRef; link?: boolean }>('GET', '/boards/' + id);
+  return { link: r.link, doc: r.doc, where: 'cloud', role: r.role, rev: r.rev, ownerName: r.ownerName, folder: r.folder ?? null };
 }
 async function localFolderOf(id: string): Promise<FolderRef> {
   const [index, folders] = await homeLocal(await localIndex(), await localFolders());
@@ -106,6 +106,8 @@ export async function saveBoard(doc: BoardDoc, where: 'local' | 'cloud', thumb: 
   const r = await api<{ rev: number }>('PUT', '/boards/' + doc.id, { doc, thumb, ...(baseRev ? { baseRev } : {}) });
   return r.rev;
 }
+/** Imagen que acompaña al enlace de la pizarra cuando se manda por WhatsApp u otra app. */
+export const savePreview = (id: string, image: string) => api('PUT', `/boards/${id}/preview`, { image });
 export const boardRev = (id: string) => api<{ rev: number }>('GET', `/boards/${id}/rev`).then((r) => r.rev);
 
 export async function deleteBoard(m: BoardMeta) {
