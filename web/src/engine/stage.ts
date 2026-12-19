@@ -3,12 +3,13 @@
 import type { Board } from '../model/board';
 import type { ConnectorEl, El, Model3DEl, Pt, ShapeEl, StrokeEl, Vec } from '../model/types';
 import { CM, MM, uid } from '../model/types';
-import { bbox, boxOf, contains, hit, intersects, isLineShape, pathLength, scaleEl, shapeMeasure, translate, writingLine, type Box } from './geom';
+import { bbox, boxOf, contains, hit, intersects, isLineShape, noteCheckAt, pathLength, scaleEl, shapeMeasure, translate, writingLine, type Box } from './geom';
 import { drawEl, drawEls, drawPaper, inkFor, lineSpacing, onImageReady, PAPER, renderRegion, RULING_INK, type Camera } from './render';
 import { BRUSHES, outline, simplify, toPath } from './stroke';
 import { lerpStrokes, straighten } from './magnet';
 import { recognizeShape } from './recognize';
 import { routeConnector } from './connect';
+import { toggleCheck } from './notes';
 import { onLatexReady } from './latex';
 import { on3DReady } from './three3d';
 
@@ -429,7 +430,7 @@ export class Stage {
           const before = d.before.filter((el) => !stays(el, b.get(el.id)));
           b.commit(before, before.map((el) => b.get(el.id)!));
         }
-        else if (dbl) this.doubleClick(x, y);
+        else if (!this.tapCheck(x, y) && dbl) this.doubleClick(x, y);
         break;
       }
       case 'resize': b.commit(d.before, d.before.map((el) => b.get(el.id)!).filter(Boolean)); break;
@@ -437,6 +438,22 @@ export class Stage {
     }
     this.invalidate(true);
   };
+
+  /** Un toque sobre la casilla de una nota la marca o desmarca. Devuelve true si tocó una. */
+  private tapCheck(x: number, y: number): boolean {
+    const b = this.board;
+    const els = b.editable();
+    for (let i = els.length - 1; i >= 0; i--) {
+      const el = els[i];
+      if (!contains(bbox(el), x, y)) continue;
+      if (el.type !== 'note') return false; // lo de más arriba tapa a la nota
+      const para = noteCheckAt(el, x, y);
+      if (para === null) return false;
+      b.replace([{ ...el, text: toggleCheck(el.text, para) }]);
+      return true;
+    }
+    return false;
+  }
 
   private doubleClick(x: number, y: number) {
     const b = this.board;

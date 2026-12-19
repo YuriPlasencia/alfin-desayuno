@@ -48,6 +48,7 @@ export const MODE_DEFAULTS: Record<Mode, Partial<UiState>> = {
   clase: { tool: 'pen', brush: 'marcador', size: 5, magnet: false, pickLine: true, snapShapes: true, grid: false, dash: false },
   mate: { tool: 'pen', brush: 'lapiz', size: 3.5, magnet: true, pickLine: true, snapShapes: true, grid: false, dash: false },
   arte: { tool: 'pen', brush: 'pincel', size: 10, magnet: false, pickLine: false, snapShapes: false, grid: false, dash: false },
+  notas: { tool: 'select', brush: 'marcador', size: 3.5, magnet: false, pickLine: false, snapShapes: true, grid: true, dash: false },
   diseno: { tool: 'shape', brush: 'tinta', size: 2.5, magnet: false, pickLine: false, snapShapes: true, grid: true, dash: false },
 };
 

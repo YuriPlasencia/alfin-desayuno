@@ -1,7 +1,7 @@
 import type { Asset, BoardDoc, ConnectorEl, El, NoteEl, Paper, RulingInk, ShapeEl } from '../model/types';
 import { CM, INK, MM } from '../model/types';
 import { layerView } from '../model/layers';
-import { bbox, connectorPath, intersects, isLineShape, NOTE_PAD, noteLayout, polyPts, shapeMeasure, TEXT_FONT, type Box } from './geom';
+import { bbox, CHECK_INDENT, connectorPath, intersects, isLineShape, LINE_H, NOTE_PAD, noteLayout, polyPts, shapeMeasure, TEXT_FONT, type Box } from './geom';
 
 const MONO = '"Atkinson Hyperlegible Mono", ui-monospace, monospace';
 import { BRUSHES, strokePath } from './stroke';
@@ -188,13 +188,46 @@ function drawNote(ctx: CanvasRenderingContext2D, el: NoteEl, dark: boolean) {
   if (ctx.roundRect) ctx.roundRect(el.x, el.y, el.w, el.h, 4); else ctx.rect(el.x, el.y, el.w, el.h);
   ctx.fillStyle = c.fill; ctx.fill();
   ctx.strokeStyle = c.edge; ctx.lineWidth = 1.25; ctx.stroke();
-  if (!el.text) return;
-  const { fs, lines } = noteLayout(el);
-  ctx.save();
-  ctx.beginPath(); ctx.rect(el.x, el.y, el.w, el.h); ctx.clip();
-  ctx.fillStyle = c.ink; ctx.font = `500 ${fs}px ${TEXT_FONT}`; ctx.textBaseline = 'top'; ctx.textAlign = 'left';
-  lines.forEach((l, i) => ctx.fillText(l, el.x + NOTE_PAD, el.y + NOTE_PAD + i * fs * 1.3 + fs * 0.12));
-  ctx.restore();
+  if (el.text) {
+    const { fs, lines } = noteLayout(el);
+    ctx.save();
+    ctx.beginPath(); ctx.rect(el.x, el.y, el.w, el.h); ctx.clip();
+    ctx.textBaseline = 'top'; ctx.textAlign = 'left';
+    lines.forEach((l, i) => {
+      const top = el.y + NOTE_PAD + i * fs * LINE_H;
+      const box = l.kind === 'todo' || l.kind === 'done';
+      const tx = el.x + NOTE_PAD + (box ? fs * CHECK_INDENT : 0);
+      ctx.fillStyle = c.ink; ctx.globalAlpha = l.kind === 'done' ? 0.55 : 1;
+      ctx.font = `${l.kind === 'head' ? 700 : 500} ${fs}px ${TEXT_FONT}`;
+      ctx.fillText(l.t, tx, top + fs * 0.12);
+      if (box && l.first) {
+        // la casilla: un cuadrito con esquinas suaves; marcada, lleva un visto
+        const s = fs * 0.82, bx = el.x + NOTE_PAD, by = top + fs * 0.24;
+        ctx.globalAlpha = 1; ctx.strokeStyle = c.ink; ctx.lineWidth = Math.max(1.2, fs * 0.08);
+        ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(bx, by, s, s, s * 0.2); else ctx.rect(bx, by, s, s); ctx.stroke();
+        if (l.kind === 'done') {
+          ctx.lineWidth = Math.max(1.6, fs * 0.12); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+          ctx.beginPath(); ctx.moveTo(bx + s * 0.2, by + s * 0.52); ctx.lineTo(bx + s * 0.42, by + s * 0.74); ctx.lineTo(bx + s * 0.82, by + s * 0.26); ctx.stroke();
+        }
+      }
+      if (l.kind === 'done' && l.t) {
+        // lo hecho se tacha, como en papel
+        const w = ctx.measureText(l.t).width;
+        ctx.globalAlpha = 0.55; ctx.strokeStyle = c.ink; ctx.lineWidth = Math.max(1, fs * 0.07);
+        ctx.beginPath(); ctx.moveTo(tx, top + fs * 0.66); ctx.lineTo(tx + w, top + fs * 0.66); ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    });
+    ctx.restore();
+  }
+  if (el.votes) {
+    // votos: una ficha redonda en la esquina, como los puntos adhesivos de un taller
+    const r = 13, cx = el.x + el.w - r - 5, cy = el.y + el.h - r - 5;
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = dark ? '#C9D3F2' : '#18327E'; ctx.fill();
+    ctx.fillStyle = dark ? '#10131A' : '#FFFFFF'; ctx.font = `700 15px ${TEXT_FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(String(el.votes), cx, cy + 1); ctx.textAlign = 'left';
+  }
 }
 
 function drawConnector(ctx: CanvasRenderingContext2D, el: ConnectorEl, dark: boolean) {

@@ -3,6 +3,7 @@
 import { del, get, set } from 'idb-keyval';
 import type { BoardDoc, BoardMeta, Folder, Mode, Paper, Ruling } from '../model/types';
 import { newDoc, uid } from '../model/types';
+import { buildTemplate } from '../model/plantillas';
 import { api, ApiError, currentUser } from './api';
 
 const K_INDEX = 'pz:index', K_FOLDERS = 'pz:folders', kDoc = (id: string) => 'pz:doc:' + id;
@@ -48,16 +49,21 @@ export async function listLibrary(): Promise<Library> {
   return { folders: [...cf, ...lf], boards: [...cb, ...li].sort((a, b) => b.updatedAt - a.updatedAt), cloud };
 }
 
-export interface Template { key: string; title: string; hint: string; mode: Mode; paper: Paper; ruling: Ruling }
+export interface Template { key: string; title: string; hint: string; mode: Mode; paper: Paper; ruling: Ruling; /** nace con contenido (ver model/plantillas) y con este título */ named?: boolean }
 export const TEMPLATES: Template[] = [
   { key: 'mate', title: 'Clase de matemáticas', hint: 'Hoja milimetrada y renglón magnético', mode: 'mate', paper: 'blanco', ruling: 'milimetrado' },
   { key: 'clase', title: 'Pizarra de aula', hint: 'Pizarra verde, marcador grueso y láser', mode: 'clase', paper: 'verde', ruling: 'liso' },
   { key: 'arte', title: 'Lienzo de dibujo', hint: 'Hoja lisa y pinceles sensibles a la presión', mode: 'arte', paper: 'blanco', ruling: 'liso' },
   { key: 'diseno', title: 'Mesa de diseño', hint: 'Puntos de guía, figuras y objetos 3D', mode: 'diseno', paper: 'blanco', ruling: 'puntos' },
+  { key: 'ideas', title: 'Lluvia de ideas', hint: 'Notas adhesivas, votos y orden por color', mode: 'notas', paper: 'blanco', ruling: 'puntos', named: true },
+  { key: 'mercado', title: 'Lista del mercado', hint: 'Casillas que se marcan y orden por pasillo', mode: 'notas', paper: 'blanco', ruling: 'liso', named: true },
+  { key: 'casa', title: 'Tablero de la casa', hint: 'Pendientes, mercado, comidas y recados', mode: 'notas', paper: 'blanco', ruling: 'liso', named: true },
+  { key: 'tareas', title: 'Tablero de tareas', hint: 'Por hacer, haciendo y hecho', mode: 'notas', paper: 'blanco', ruling: 'puntos', named: true },
+  { key: 'hospital', title: 'Pizarra de hospital', hint: 'Equipo, plan del día, exámenes y preguntas', mode: 'notas', paper: 'blanco', ruling: 'liso', named: true },
 ];
 
 export async function createBoard(t: Template, folder: Folder | null): Promise<{ id: string; where: 'local' | 'cloud' }> {
-  const doc = { ...newDoc('Pizarra sin título', t.mode), paper: t.paper, ruling: t.ruling };
+  const doc = { ...newDoc(t.named ? t.title : 'Pizarra sin título', t.mode), paper: t.paper, ruling: t.ruling, ...buildTemplate(t.key) };
   const where: 'local' | 'cloud' = folder ? folder.where : currentUser() ? 'cloud' : 'local';
   if (where === 'cloud') {
     try { await api('PUT', '/boards/' + doc.id, { doc, folderId: folder?.id ?? null }); return { id: doc.id, where }; }

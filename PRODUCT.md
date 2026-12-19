@@ -34,7 +34,8 @@ La pizarra corrige la mano en vez de exigir buena mano: endereza el renglón y m
 ## Capabilities and Constraints
 
 - Lienzo infinito 2D con lápiz sensible a presión, resaltador, borrador, formas, texto, selección, deshacer/rehacer.
-- Modos: Clase, Matemáticas, Arte, Diseño. Cambian herramientas y fondo, no el archivo.
+- Modos: Clase, Matemáticas, Arte, Diseño y Notas. Cambian herramientas y fondo, no el archivo.
+- Notas: notas adhesivas con casillas que se marcan con un toque, votos, «Ordenar» por color y lista del mercado «Por pasillo». Plantillas: lluvia de ideas, mercado, casa, tareas y hospital (`docs/investigacion-pizarras-de-notas.md`).
 - Matemáticas: renglón magnético (endereza y alinea la escritura), ecuaciones LaTeX tecleadas, escritura a mano → LaTeX con IA.
 - 3D: sólidos básicos, superficies z = f(x, y) y modelos importados (GLB, OBJ, STL) colocados sobre la pizarra y orbitables.
 - Cuentas (Google en la web; código por correo en la web y en Android, sin contraseñas), carpetas y compartir por correo con rol de lector o editor. Compartir solo cuenta para correos comprobados.

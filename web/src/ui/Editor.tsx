@@ -5,6 +5,7 @@ import { FolderClosed, Users,
   ArrowUpRight, Box, BringToFront, ChevronLeft, Circle, Cloud, CloudOff, Copy, Download, Eraser, Eye, Diamond, FileCode2, FileImage, FileText, Hand, HardDrive, Hexagon, LoaderCircle, MoveDiagonal, Ruler, Squircle, Star,
   Highlighter, ImagePlus, Magnet, Maximize, Minus, MousePointer2, Pencil, Plus, Redo2, Rotate3d, Save, SendToBack, Share2, Shapes,
   Sigma, Square, StickyNote, Laser, Trash2, Triangle, Type, Undo2, WandSparkles, Files,
+  ListChecks, ShoppingBasket, ThumbsUp, LayoutGrid,
 } from 'lucide-react';
 import { Board, useBoard, type Tool } from '../model/board';
 import type { Brush, El, Heads, ImageEl, LatexEl, Mode, Model3DEl, Model3DSource, NoteEl, Paper, Ruling, RulingInk, ShapeTool, StrokeEl, TextEl } from '../model/types';
@@ -27,9 +28,10 @@ import { AuthDialog, EquationPanel, Model3DPanel, ShareDialog } from './panels';
 import { PagesPanel } from './PagesPanel';
 import { LayersPanel } from './LayersPanel';
 import { go } from '../router';
+import { checkCount, isChecklist, sortByAisle, tidyNotes, toggleList } from '../engine/notes';
 
 const MODES: { value: Mode; label: string }[] = [
-  { value: 'clase', label: 'Clase' }, { value: 'mate', label: 'Matemáticas' }, { value: 'arte', label: 'Arte' }, { value: 'diseno', label: 'Diseño' },
+  { value: 'clase', label: 'Clase' }, { value: 'mate', label: 'Matemáticas' }, { value: 'arte', label: 'Arte' }, { value: 'diseno', label: 'Diseño' }, { value: 'notas', label: 'Notas' },
 ];
 const BASE_INKS = [INK.negro, INK.azul, INK.rojo, INK.verde];
 const MORE_INKS = [INK.naranja, INK.violeta, '#F2B705', '#2D9CDB', '#E0569B', '#8B5E3C', '#7A8394', INK.tiza];
@@ -80,6 +82,9 @@ const TOOLS: { tool: Tool; label: string; key: string; icon: React.ReactNode }[]
 
 type PanelState = null | { k: 'equation'; tex: string; editId?: string; replaceIds?: string[] } | { k: 'model3d' } | { k: 'layers' } | { k: 'pages' };
 let clipboard: El[] = [];
+
+/** «Nota», o cuántas casillas lleva marcadas si es una lista. */
+function noteCountText(text: string): string { const c = checkCount(text); return c.total ? `Lista · ${c.done} de ${c.total}` : 'Nota'; }
 
 export function Editor({ id }: { id: string }) {
   const [state, setState] = useState<{ s: 'loading' } | { s: 'error'; message: string; needLogin: boolean } | { s: 'ready'; loaded: Loaded; board: Board }>({ s: 'loading' });
@@ -423,7 +428,7 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
   const pageCount = Math.max(fills.length, page + 1, 1);
   const zoom = stage?.cam.z ?? 1;
   const scaleBar = useMemo(() => { for (const mm of [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000]) if (mm * 4 * zoom >= 36) return { mm, px: mm * 4 * zoom }; return { mm: 1000, px: 4000 * zoom }; }, [zoom]);
-  const inks = doc.mode === 'arte' || doc.mode === 'diseno' ? [...BASE_INKS, ...MORE_INKS] : [...BASE_INKS, INK.naranja, INK.violeta];
+  const inks = doc.mode === 'arte' || doc.mode === 'diseno' || doc.mode === 'notas' ? [...BASE_INKS, ...MORE_INKS] : [...BASE_INKS, INK.naranja, INK.violeta];
   const canShare = loaded.role === 'owner';
   const paper = PAPER[doc.paper];
 
@@ -548,13 +553,22 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
           {ui.tool === 'select' && sel.length === 0 && <span className="hint">{ui.pickLine ? 'Toca una ecuación para tomarla entera y arrástrala · Doble toque: un solo trazo' : 'Toca un elemento o arrastra un recuadro para seleccionar'}</span>}
           {ui.tool === 'select' && sel.length === 0 && <Switch on={ui.pickLine} label="Tomar el renglón entero" onChange={(v) => board.setUi({ pickLine: v })} />}
           {ui.tool === 'select' && sel.length > 0 && (<>
-            <span className="count">{single?.type === 'shape' ? shapeMeasure(single) : single?.type === 'connector' ? 'Conector' : single?.type === 'note' ? 'Nota' : oneGroup ? `Grupo de ${sel.length}` : sel.length === 1 ? '1 elemento' : `${sel.length} elementos`}</span>
+            <span className="count">{single?.type === 'shape' ? shapeMeasure(single) : single?.type === 'connector' ? 'Conector' : single?.type === 'note' ? noteCountText(single.text) : onlyNotes ? `${sel.length} notas` : oneGroup ? `Grupo de ${sel.length}` : sel.length === 1 ? '1 elemento' : `${sel.length} elementos`}</span>
             {single?.type === 'connector' && (<>
               <Segmented label="Puntas" value={single.heads} options={HEADS} onChange={(h) => board.replace([{ ...single, heads: h }])} />
               <Switch on={!!single.elbow} label="En codo" onChange={(v) => board.replace([{ ...single, elbow: v || undefined }])} />
               <Switch on={!!single.dash} label="Discontinuo" onChange={(v) => board.replace([{ ...single, dash: v || undefined }])} />
             </>)}
-            {single?.type === 'note' && <button type="button" className="btn" onClick={() => setTextEdit({ id: single.id, x: single.x, y: single.y, value: single.text })}><Type size={16} />Editar texto</button>}
+            {single?.type === 'note' && (<>
+              <button type="button" className="btn" onClick={() => setTextEdit({ id: single.id, x: single.x, y: single.y, value: single.text })}><Type size={16} />Editar texto</button>
+              <button type="button" className={'btn' + (isChecklist(single.text) ? ' is-accent' : '')} aria-pressed={isChecklist(single.text)} title="Lista: cada renglón con su casilla, que se marca con un toque" onClick={() => board.replace([{ ...single, text: toggleList(single.text) }])}><ListChecks size={16} />Lista</button>
+              {isChecklist(single.text) && <button type="button" className="btn" title="Ordena la lista como se recorre el mercado: frutas, carnes, abarrotes, limpieza…" onClick={() => { const t = sortByAisle(single.text); if (t !== single.text) board.replace([{ ...single, text: t }]); else toast('La lista ya está por pasillos'); }}><ShoppingBasket size={16} />Por pasillo</button>}
+            </>)}
+            {onlyNotes && (<>
+              <button type="button" className="btn" title="Sumar un voto a cada nota seleccionada" onClick={() => board.replace((sel as NoteEl[]).map((n) => ({ ...n, votes: (n.votes ?? 0) + 1 })))}><ThumbsUp size={16} />+1</button>
+              {(sel as NoteEl[]).some((n) => n.votes) && <button type="button" className="icon-btn" aria-label="Quitar un voto" title="Quitar un voto" onClick={() => board.replace((sel as NoteEl[]).filter((n) => n.votes).map((n) => ({ ...n, votes: n.votes! > 1 ? n.votes! - 1 : undefined })))}><Minus size={18} /></button>}
+              {sel.length > 1 && <button type="button" className="btn" title="Pone las notas en columnas, una por color, con las más votadas arriba" onClick={() => board.replace(tidyNotes(sel as NoteEl[], board.visible().filter((e) => !board.selection.has(e.id) && e.type !== 'connector').map(bbox)))}><LayoutGrid size={16} />Ordenar</button>}
+            </>)}
             {single?.type === 'shape' && (<>
               {!isLineShape(single.shape) && <Switch on={!!single.fill} label="Relleno" onChange={(v) => board.replace([{ ...single, fill: v ? single.color : undefined }])} />}
               <Switch on={!!single.dash} label="Discontinuo" onChange={(v) => board.replace([{ ...single, dash: v || undefined }])} />
@@ -625,7 +639,7 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
           if (note?.type === 'note') {
             const [nx, ny] = stage.toScreen(note.x, note.y); const z = stage.cam.z; const c = noteColors(note.color, paper.dark);
             return (
-              <textarea className="text-edit is-note" autoFocus value={textEdit.value} placeholder="Escribe la nota…" aria-label="Texto de la nota"
+              <textarea className="text-edit is-note" autoFocus value={textEdit.value} placeholder="Escribe la nota… «[ ] » hace una casilla y «# » un título" aria-label="Texto de la nota"
                 style={{ left: nx, top: ny, width: note.w * z, height: note.h * z, fontSize: NOTE_FONT * z, fontFamily: TEXT_FONT, color: c.ink, background: c.fill, ['--pad' as string]: `${NOTE_PAD * z}px` }}
                 onChange={(e) => setTextEdit({ ...textEdit, value: e.target.value })} onBlur={commitText}
                 onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') { setTextEdit(null); } if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) commitText(); }} />

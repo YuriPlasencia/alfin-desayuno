@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Cloud, CloudUpload, FolderClosed, FolderInput, FolderPlus, HardDrive, LayoutGrid, LogOut, MoreHorizontal, Pencil, Plus, Search, Share2, Sparkles, Gem, Trash2, Upload, Users } from 'lucide-react';
 import type { BoardMeta, Folder } from '../model/types';
 import { logout, useUser } from '../data/api';
@@ -131,7 +131,10 @@ export function Library({ scope }: { scope: Scope }) {
             <input ref={importRef} type="file" hidden accept=".pizarra,application/json" onChange={(e) => { const f = e.target.files?.[0]; if (f) void importFile(f); e.target.value = ''; }} />
             <button type="button" className="btn" onClick={() => importRef.current?.click()}><Upload size={16} /><span>Abrir archivo</span></button>
             <Menu align="right" button={({ toggle, open }) => <button type="button" className="btn is-primary" aria-haspopup="menu" aria-expanded={open} onClick={toggle}><Plus size={16} /><span>Nueva pizarra</span></button>}>
-              {(close) => TEMPLATES.map((t) => <button key={t.key} role="menuitem" onClick={() => { close(); void create(t); }}><span><b>{t.title}</b><small>{t.hint}</small></span></button>)}
+              {(close) => TEMPLATES.map((t, i) => (<Fragment key={t.key}>
+                {t.mode === 'notas' && TEMPLATES[i - 1]?.mode !== 'notas' && <hr />}
+                <button role="menuitem" onClick={() => { close(); void create(t); }}><span><b>{t.title}</b><small>{t.hint}</small></span></button>
+              </Fragment>))}
             </Menu>
           </div>
         </header>
@@ -221,6 +224,13 @@ function NameDialog({ title, initial, placeholder, onSubmit, onClose }: { title:
 }
 
 function StarterArt({ k }: { k: string }) {
+  // las de notas: papelitos de colores
+  const sq = (x: number, y: number, c: string, w = 26, h = 26) => <rect x={x} y={y} width={w} height={h} rx="3" fill={c} fillOpacity=".55" stroke={c} strokeWidth="1.5" />;
+  const tick = (x: number, y: number, on: boolean) => <><rect x={x} y={y} width="8" height="8" rx="1.5" stroke="currentColor" strokeWidth="1.6" />{on && <path d={`M${x + 1.6} ${y + 4.2}l2 2 3.4-4.4`} stroke="currentColor" strokeWidth="1.6" />}</>;
+  if (k === 'ideas') return <svg viewBox="0 0 120 72" fill="none" strokeLinecap="round" strokeLinejoin="round"><path d="M60 36L26 18M60 36L94 18M60 36L26 56M60 36L94 56" stroke="#7A8394" strokeWidth="1.5" />{sq(13, 6, '#F2B705')}{sq(81, 6, '#F2B705')}{sq(13, 44, '#E0569B')}{sq(81, 44, '#1B8A5A')}{sq(44, 22, '#2D9CDB', 32, 28)}<circle cx="72" cy="46" r="5" fill="#18327E" /></svg>;
+  if (k === 'mercado') return <svg viewBox="0 0 120 72" fill="none" strokeLinecap="round" strokeLinejoin="round">{sq(30, 4, '#F2B705', 60, 64)}{tick(38, 14, true)}{tick(38, 30, true)}{tick(38, 46, false)}<path d="M52 18h28M52 34h22M52 50h26" stroke="currentColor" strokeWidth="2" /><path d="M52 18h28M52 34h22" stroke="currentColor" strokeWidth="1" opacity=".4" /></svg>;
+  if (k === 'casa' || k === 'tareas') { const n = k === 'casa' ? 4 : 3, w = (108 - (n - 1) * 4) / n; const cs = ['#F2B705', '#2D9CDB', '#1B8A5A', '#E0569B']; return <svg viewBox="0 0 120 72" fill="none">{Array.from({ length: n }, (_, i) => <g key={i}><rect x={6 + i * (w + 4)} y="6" width={w} height="60" rx="4" fill="#7A8394" fillOpacity=".18" />{sq(10 + i * (w + 4), 16, cs[i], w - 8, 16)}{i < n - 1 && sq(10 + i * (w + 4), 38, cs[i], w - 8, 16)}</g>)}</svg>; }
+  if (k === 'hospital') return <svg viewBox="0 0 120 72" fill="none" strokeLinecap="round">{sq(8, 6, '#2D9CDB', 32, 28)}{sq(44, 6, '#F2B705', 32, 28)}{sq(80, 6, '#7B2CBF', 32, 28)}{sq(8, 38, '#1B8A5A', 32, 28)}{sq(44, 38, '#E8590C', 32, 28)}{sq(80, 38, '#E0569B', 32, 28)}<path d="M24 14v12M18 20h12" stroke="currentColor" strokeWidth="2.5" /></svg>;
   if (k === 'mate') return <svg viewBox="0 0 120 72" fill="none" strokeLinecap="round" strokeLinejoin="round"><path d="M14 50c6-22 10-30 14-30s3 10-2 30M36 34h10M36 40h10M56 46c0-14 6-20 12-20s8 6 4 12-10 8-16 8M82 26l8 20 8-20M100 36h8" stroke="currentColor" strokeWidth="3" /><path d="M10 58h100" stroke="var(--grid)" strokeWidth="2" /></svg>;
   if (k === 'clase') return <svg viewBox="0 0 120 72" fill="none" strokeLinecap="round" strokeLinejoin="round"><path d="M16 22h46M16 36h70M16 50h34" stroke="currentColor" strokeWidth="5" /><circle cx="98" cy="48" r="6" fill="#F03030" /></svg>;
   if (k === 'arte') return <svg viewBox="0 0 120 72" fill="none" strokeLinecap="round"><path d="M12 52c14-30 26-34 36-18s22 14 34-6 20-10 26 2" stroke="#1F3FBF" strokeWidth="7" /><path d="M20 60c18-8 40-8 80-2" stroke="#E8590C" strokeWidth="3" /></svg>;

@@ -238,47 +238,75 @@ export function cloneEls(els: El[], dx: number, dy: number): El[] {
 // ---- notas adhesivas --------------------------------------------------------
 export const NOTE_PAD = 12;
 export const NOTE_FONT = 22;
-let noteCache = new WeakMap<NoteEl, { fs: number; lines: string[] }>();
+/** Renglón ya partido de una nota. `todo`/`done` son casillas de una lista; `head`, un título en negrita. */
+export interface NoteLine { t: string; kind: 'text' | 'todo' | 'done' | 'head'; /** primer renglón de su párrafo (ahí va la casilla) */ first: boolean; /** párrafo del texto al que pertenece */ para: number }
+export interface NoteLayout { fs: number; lines: NoteLine[] }
+let noteCache = new WeakMap<NoteEl, NoteLayout>();
 if (typeof document !== 'undefined') void document.fonts?.ready.then(() => { noteCache = new WeakMap(); });
+
+const CHECK_RE = /^\[( |x|X)\]\s?/;
+/** Qué es un párrafo de nota: «[ ] algo» es una casilla por marcar, «[x] algo» una marcada y «# algo» un título. */
+export function noteParagraph(p: string): { kind: NoteLine['kind']; t: string } {
+  const m = CHECK_RE.exec(p);
+  if (m) return { kind: m[1] === ' ' ? 'todo' : 'done', t: p.slice(m[0].length) };
+  if (/^#\s+/.test(p)) return { kind: 'head', t: p.replace(/^#\s+/, '') };
+  return { kind: 'text', t: p };
+}
+/** Sangría del texto de una casilla, en veces el tamaño de letra. */
+export const CHECK_INDENT = 1.25;
+export const LINE_H = 1.3;
 
 function wrap(ctx: CanvasRenderingContext2D, text: string, maxW: number): string[] {
   const out: string[] = [];
-  for (const para of text.split('\n')) {
-    let line = '';
-    for (const word of para.split(' ')) {
-      const next = line ? line + ' ' + word : word;
-      if (ctx.measureText(next).width <= maxW) { line = next; continue; }
-      if (line) out.push(line);
-      // una palabra más ancha que la nota se parte por letras
-      let rest = word;
-      while (rest.length > 1 && ctx.measureText(rest).width > maxW) {
-        let n = rest.length - 1;
-        while (n > 1 && ctx.measureText(rest.slice(0, n)).width > maxW) n--;
-        out.push(rest.slice(0, n)); rest = rest.slice(n);
-      }
-      line = rest;
+  let line = '';
+  for (const word of text.split(' ')) {
+    const next = line ? line + ' ' + word : word;
+    if (ctx.measureText(next).width <= maxW) { line = next; continue; }
+    if (line) out.push(line);
+    // una palabra más ancha que la nota se parte por letras
+    let rest = word;
+    while (rest.length > 1 && ctx.measureText(rest).width > maxW) {
+      let n = rest.length - 1;
+      while (n > 1 && ctx.measureText(rest.slice(0, n)).width > maxW) n--;
+      out.push(rest.slice(0, n)); rest = rest.slice(n);
     }
-    out.push(line);
+    line = rest;
   }
+  out.push(line);
   return out;
 }
 
 /** Texto de la nota: se parte en renglones y baja de tamaño hasta caber en el papel. */
-export function noteLayout(el: NoteEl): { fs: number; lines: string[] } {
+export function noteLayout(el: NoteEl): NoteLayout {
   const c = noteCache.get(el);
   if (c) return c;
   if (!measureCtx) measureCtx = document.createElement('canvas').getContext('2d')!;
   const maxW = Math.max(8, el.w - NOTE_PAD * 2), maxH = Math.max(8, el.h - NOTE_PAD * 2);
-  let fs = NOTE_FONT, lines: string[] = [];
+  let fs = NOTE_FONT, lines: NoteLine[] = [];
   for (;;) {
-    measureCtx.font = `500 ${fs}px ${TEXT_FONT}`;
-    lines = wrap(measureCtx, el.text, maxW);
-    if (lines.length * fs * 1.3 <= maxH || fs <= 9) break;
+    lines = [];
+    el.text.split('\n').forEach((raw, para) => {
+      const p = noteParagraph(raw);
+      const box = p.kind === 'todo' || p.kind === 'done';
+      measureCtx!.font = `${p.kind === 'head' ? 700 : 500} ${fs}px ${TEXT_FONT}`;
+      wrap(measureCtx!, p.t, Math.max(8, maxW - (box ? fs * CHECK_INDENT : 0))).forEach((t, i) => lines.push({ t, kind: p.kind, first: i === 0, para }));
+    });
+    if (lines.length * fs * LINE_H <= maxH || fs <= 9) break;
     fs = Math.max(9, fs * 0.92);
   }
   const r = { fs, lines };
   noteCache.set(el, r);
   return r;
+}
+
+/** Párrafo cuya casilla cae en (x, y), o null. La zona de toque es más ancha que la casilla para el dedo. */
+export function noteCheckAt(el: NoteEl, x: number, y: number): number | null {
+  const { fs, lines } = noteLayout(el);
+  const lx = x - el.x - NOTE_PAD;
+  if (lx < -NOTE_PAD || lx > fs * CHECK_INDENT + 6) return null;
+  const i = Math.floor((y - el.y - NOTE_PAD) / (fs * LINE_H));
+  const l = lines[i];
+  return l && l.first && (l.kind === 'todo' || l.kind === 'done') ? l.para : null;
 }
 
 // ---- alinear y repartir -----------------------------------------------------

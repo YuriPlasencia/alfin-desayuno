@@ -92,6 +92,8 @@ export interface NoteEl extends Base {
   text: string;
   /** color del papel */
   color: string;
+  /** votos de una lluvia de ideas */
+  votes?: number;
 }
 
 export type Heads = 'none' | 'end' | 'both';
@@ -117,7 +119,7 @@ export type El = StrokeEl | ShapeEl | TextEl | LatexEl | ImageEl | Model3DEl | N
 export type Paper = 'blanco' | 'negra' | 'verde';
 export type Ruling = 'milimetrado' | 'cuadricula' | 'renglones' | 'puntos' | 'liso';
 export type RulingInk = 'naranja' | 'azul' | 'verde' | 'gris';
-export type Mode = 'clase' | 'mate' | 'arte' | 'diseno';
+export type Mode = 'clase' | 'mate' | 'arte' | 'diseno' | 'notas';
 
 export interface Asset { name: string; mime: string; data: string /* dataURL */ }
 
