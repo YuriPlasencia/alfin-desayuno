@@ -12,20 +12,22 @@ interface Row { kind: Kind; t: string }
 const rowsOf = (v: string): Row[] => v.split('\n').map((p) => noteParagraph(p));
 const join = (rows: Row[]) => rows.map((r) => PREFIX[r.kind] + r.t).join('\n');
 
-/** Alto del teclado en pantalla: lo que el visor visible deja tapado por abajo. */
-function useKeyboardInset(): number {
-  const [inset, setInset] = useState(0);
+/** Teclado en pantalla: `inset` es lo que tapa por abajo y `height` el alto que queda a la vista. */
+function useKeyboard(): { inset: number; height: number } {
+  const [v, setV] = useState({ inset: 0, height: window.innerHeight });
   useEffect(() => {
     const vv = window.visualViewport; if (!vv) return;
-    const f = () => setInset(Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)));
+    const f = () => setV({ inset: Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)), height: Math.round(vv.height) });
     f(); vv.addEventListener('resize', f); vv.addEventListener('scroll', f);
     return () => { vv.removeEventListener('resize', f); vv.removeEventListener('scroll', f); };
   }, []);
-  return inset;
+  return v;
 }
 
-export function NoteSheet({ value, fill, ink, onChange, onDone, onCancel }: {
+export function NoteSheet({ value, fill, ink, onChange, onDone, onCancel, onTop }: {
   value: string; fill: string; ink: string;
+  /** avisa dónde queda el borde de arriba del editor (px de la ventana), para acomodar la nota encima */
+  onTop?: (top: number) => void;
   onChange: (v: string) => void; onDone: () => void; onCancel: () => void;
 }) {
   const list = isChecklist(value);
@@ -35,7 +37,14 @@ export function NoteSheet({ value, fill, ink, onChange, onDone, onCancel }: {
   const sheet = useRef<HTMLElement>(null);
   // a qué renglón (y en qué posición) llevar el cursor después de redibujar
   const [focus, setFocus] = useState<{ i: number; at: number | 'end' } | null>(() => (list ? { i: rows.length - 1, at: 'end' } : null));
-  const inset = useKeyboardInset();
+  const { inset, height } = useKeyboard();
+  // con el teclado abierto queda poca pantalla: el editor ocupa lo justo y deja ver la nota arriba
+  const maxHeight = Math.max(180, Math.min(520, Math.round(height * 0.62)));
+  const lastTop = useRef(-1);
+  useLayoutEffect(() => {
+    const top = sheet.current ? Math.round(sheet.current.offsetTop) : -1; // offsetTop no cuenta la animación de entrada
+    if (top >= 0 && top !== lastTop.current) { lastTop.current = top; onTop?.(top); }
+  });
 
   useLayoutEffect(() => {
     if (!focus) return;
@@ -104,7 +113,7 @@ export function NoteSheet({ value, fill, ink, onChange, onDone, onCancel }: {
       <div className="note-sheet-scrim" onMouseDown={(e) => e.preventDefault()} onPointerDown={(e) => { e.preventDefault(); onDone(); }} />
       <section ref={sheet} className="note-sheet" role="dialog"
         // el editor aparece bajo el dedo: el clic simulado que sigue no debe quitarle el foco al renglón
-        onMouseDown={(e) => { const t = e.target as HTMLElement; if (!t.closest('input, textarea')) e.preventDefault(); }} aria-label="Editar nota" style={{ ['--fill' as string]: fill, ['--ink' as string]: ink, bottom: inset }}>
+        onMouseDown={(e) => { const t = e.target as HTMLElement; if (!t.closest('input, textarea')) e.preventDefault(); }} aria-label="Editar nota" style={{ ['--fill' as string]: fill, ['--ink' as string]: ink, bottom: inset, maxHeight }}>
         <header className="note-sheet-head">
           <Segmented label="Tipo de nota" value={list ? 'lista' : 'texto'} options={[{ value: 'texto', label: 'Texto' }, { value: 'lista', label: 'Lista' }]}
             onChange={(v) => { if ((v === 'lista') !== list) { const t = toggleList(value); onChange(t); if (v === 'lista') setFocus({ i: t.split('\n').length - 1, at: 'end' }); } }} />

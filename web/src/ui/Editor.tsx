@@ -647,7 +647,8 @@ function EditorReady({ loaded, board }: { loaded: Loaded; board: Board }) {
           if (note?.type === 'note') {
             const [nx, ny] = stage.toScreen(note.x, note.y); const z = stage.cam.z; const c = noteColors(note.color, paper.dark);
             // en el celular, o con la hoja tan alejada que la letra no se leería, se escribe en el editor grande
-            if (bigNoteEditor(z)) return <NoteSheet value={textEdit.value} fill={c.fill} ink={c.ink} onChange={(v) => setTextEdit({ ...textEdit, value: v })} onDone={commitText} onCancel={() => setTextEdit(null)} />;
+            if (bigNoteEditor(z)) return <NoteSheet value={textEdit.value} fill={c.fill} ink={c.ink} onChange={(v) => setTextEdit({ ...textEdit, value: v })} onDone={() => { commitText(); const n = board.get(note.id); if (n) stage.focusBox(bbox(n)); }} onCancel={() => setTextEdit(null)}
+              onTop={(top) => stage.focusBox(bbox(note), Math.max(0, host.current!.getBoundingClientRect().bottom - top))} />;
             return (
               <textarea className="text-edit is-note" autoFocus value={textEdit.value} placeholder="Escribe la nota… «[ ] » hace una casilla y «# » un título" aria-label="Texto de la nota"
                 style={{ left: nx, top: ny, width: note.w * z, height: note.h * z, fontSize: NOTE_FONT * z, fontFamily: TEXT_FONT, color: c.ink, background: c.fill, ['--pad' as string]: `${NOTE_PAD * z}px` }}

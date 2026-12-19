@@ -292,8 +292,10 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offs
 
 /* Editor de nota grande (celular): sube desde abajo, por encima del teclado */
 .note-sheet-scrim { position: fixed; inset: 0; z-index: 40; background: rgba(16, 19, 26, .28); }
-.note-sheet { position: fixed; left: 0; right: 0; z-index: 41; display: flex; flex-direction: column; max-height: min(72dvh, 560px); margin: 0 auto; width: min(640px, 100%);
+.note-sheet { position: fixed; left: 0; right: 0; z-index: 41; display: flex; flex-direction: column; margin: 0 auto; width: min(640px, 100%);
   background: var(--fill); color: var(--ink); border: 1px solid var(--n6); border-bottom: 0; border-radius: 14px 14px 0 0; box-shadow: 0 -8px 28px rgba(16, 19, 26, .18); padding-bottom: env(safe-area-inset-bottom); }
+@keyframes note-sheet-in { from { transform: translateY(24px); opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) { .note-sheet { animation: note-sheet-in .22s var(--ease, ease-out); } }
 .note-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-bottom: 1px solid rgba(16, 19, 26, .14); background: var(--paper); border-radius: 14px 14px 0 0; }
 .note-sheet-head .btn { min-height: 44px; }
 .note-sheet-rows { overflow: auto; padding: 6px 8px 10px; }

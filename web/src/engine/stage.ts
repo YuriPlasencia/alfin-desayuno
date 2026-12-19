@@ -3,7 +3,7 @@
 import type { Board } from '../model/board';
 import type { ConnectorEl, El, Model3DEl, Pt, ShapeEl, StrokeEl, Vec } from '../model/types';
 import { CM, MM, uid } from '../model/types';
-import { bbox, boxOf, contains, hit, intersects, isLineShape, noteCheckAt, pathLength, scaleEl, shapeMeasure, translate, writingLine, type Box } from './geom';
+import { bbox, boxOf, contains, hit, intersects, isLineShape, noteCheckAt, noteLayout, pathLength, scaleEl, shapeMeasure, translate, writingLine, type Box } from './geom';
 import { drawEl, drawEls, drawPaper, inkFor, lineSpacing, onImageReady, PAPER, renderRegion, RULING_INK, type Camera } from './render';
 import { BRUSHES, outline, simplify, toPath } from './stroke';
 import { lerpStrokes, straighten } from './magnet';
@@ -27,7 +27,7 @@ type Drag =
   | { k: 'draw'; pts: Pt[]; hold: number | null; snapped: ShapeEl | null; lastMove: Vec }
   | { k: 'erase'; ids: Set<string> }
   | { k: 'pan'; sx: number; sy: number; cam: Camera }
-  | { k: 'move'; start: Vec; before: El[]; moved: boolean; /** nota que ya estaba seleccionada sola: un toque sin mover la abre para escribir */ edit?: string }
+  | { k: 'move'; start: Vec; before: El[]; moved: boolean; /** nota que ya estaba seleccionada sola: un toque sin mover la abre para escribir */ edit?: string; /** nota recién seleccionada con este toque */ tapped?: string }
   | { k: 'resize'; before: El[]; ox: number; oy: number; hx: number; hy: number; free: boolean }
   | { k: 'marquee'; a: Vec; b: Vec; add: boolean }
   | { k: 'shape'; a: Vec; el: ShapeEl | null }
@@ -132,6 +132,36 @@ export class Stage {
   }
   zoomBy(f: number) { this.zoomAt((this.vw + RULER) / 2, (this.vh + RULER) / 2, f); }
   setZoom(z: number) { this.zoomBy(z / this.cam.z); }
+  private camAnim = 0;
+  /** Lleva la cámara a `to` con un movimiento corto; sin animación si el sistema pide menos movimiento. */
+  private flyTo(to: Camera, ms = 280) {
+    cancelAnimationFrame(this.camAnim);
+    const from = { ...this.cam };
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) ms = 0;
+    const t0 = performance.now();
+    const step = () => {
+      if (this.disposed) return;
+      const k = ms ? Math.min(1, (performance.now() - t0) / ms) : 1, e = 1 - (1 - k) ** 3;
+      // el zoom se interpola en escala logarítmica para que el acercamiento se sienta parejo
+      const z = from.z * (to.z / from.z) ** e;
+      this.cam = { z, x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e };
+      this.invalidate(true); this.ev.view();
+      if (k < 1) this.camAnim = requestAnimationFrame(step);
+    };
+    step();
+  }
+  /**
+   * Acerca la hoja hasta que la caja llene el ancho de la vista (una nota que se va a leer o escribir).
+   * `bottom` son los px de abajo tapados por un panel. Si es más alta que el hueco, queda pegada arriba.
+   */
+  focusBox(b: Box, bottom = 0) {
+    const availW = Math.max(80, this.vw - RULER - 24), availH = Math.max(60, this.vh - RULER - bottom - 24);
+    const wFit = Math.min(2, availW / b.w);
+    const z = Math.max(0.1, Math.min(wFit, Math.max(availH / b.h, wFit * 0.55)));
+    const left = RULER + (this.vw - RULER - b.w * z) / 2;
+    const top = RULER + Math.max(12, (availH + 24 - b.h * z) / 2);
+    this.flyTo({ z, x: b.x - left / z, y: b.y - top / z });
+  }
   fitWidth() {
     const pw = this.board.doc.page.w;
     const z = Math.max(0.1, Math.min(2, (this.vw - RULER - 48) / pw));
@@ -170,6 +200,7 @@ export class Stage {
   private snapPt(x: number, y: number): Vec { if (!this.board.ui.grid) return [x, y]; const g = CM / 2; return [Math.round(x / g) * g, Math.round(y / g) * g]; }
 
   private down = (e: PointerEvent) => {
+    cancelAnimationFrame(this.camAnim); // tocar la hoja corta cualquier acercamiento en marcha
     try { this.over.setPointerCapture(e.pointerId); } catch { /* puntero ya liberado */ }
     const [sx, sy] = this.local(e);
     this.pointer = [sx, sy];
@@ -263,7 +294,7 @@ export class Stage {
       const again = target.type === 'note' && !shift && b.selection.size === 1 && b.selection.has(target.id);
       if (shift) { const s = new Set(b.selection); const drop = s.has(target.id); for (const id of ids) if (drop) s.delete(id); else s.add(id); b.select(s); }
       else if (!b.selection.has(target.id)) b.select(ids);
-      this.drag = { k: 'move', start: [e.clientX, e.clientY], before: b.selected(), moved: false, edit: again ? target.id : undefined };
+      this.drag = { k: 'move', start: [e.clientX, e.clientY], before: b.selected(), moved: false, edit: again ? target.id : undefined, tapped: !again && !shift && target.type === 'note' ? target.id : undefined };
     } else if (sb && contains(sb, x, y) && sel.length > 1) {
       this.drag = { k: 'move', start: [e.clientX, e.clientY], before: sel, moved: false };
     } else {
@@ -435,6 +466,11 @@ export class Stage {
           const note = d.edit ? b.get(d.edit) : undefined;
           if (note?.type === 'note' && !b.ui.readOnly) this.ev.editText({ id: note.id, x: note.x, y: note.y });
           else if (dbl) this.doubleClick(x, y);
+          else {
+            // una nota que en pantalla no se alcanza a leer se acerca sola al tocarla
+            const t = d.tapped ? b.get(d.tapped) : undefined;
+            if (t?.type === 'note' && noteLayout(t).fs * this.cam.z < 13) this.focusBox(bbox(t));
+          }
         }
         break;
       }
